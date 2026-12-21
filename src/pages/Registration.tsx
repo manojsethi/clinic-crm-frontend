@@ -4,7 +4,6 @@ import {
   Input,
   Button,
   message,
-  DatePicker,
   Radio,
   Spin,
   Alert,
@@ -37,6 +36,8 @@ import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
 import { isValidPhoneNumber } from "libphonenumber-js";
 import { PublicShell, CenterCard } from "../components/ui";
+import { DobSelect } from "../components/DobSelect";
+import { formatAge } from "../utils/format";
 
 const { TextArea } = Input;
 
@@ -95,42 +96,9 @@ export const Registration: React.FC = () => {
 
   // Function to calculate age from date of birth
   const calculateAge = (dob: dayjs.Dayjs | null) => {
-    if (!dob) {
-      setCalculatedAge("");
-      return;
-    }
-
-    const today = dayjs();
-    const days = today.diff(dob, "day");
-    const years = Math.floor(days / 365);
-    const remainingDays = days % 365;
-    const months = Math.floor(remainingDays / 30);
-    const remainingDaysInMonth = remainingDays % 30;
-
-    // Format age with years, months, and days
-    if (years === 0) {
-      if (months === 0) {
-        if (days === 0) {
-          setCalculatedAge("Less than 1 day old");
-        } else if (days === 1) {
-          setCalculatedAge("1 day old");
-        } else {
-          setCalculatedAge(`${days} days old`);
-        }
-      } else if (months === 1) {
-        setCalculatedAge(remainingDaysInMonth === 0 ? "1 month old" : `1 month ${remainingDaysInMonth} days old`);
-      } else {
-        setCalculatedAge(remainingDaysInMonth === 0 ? `${months} months old` : `${months} months ${remainingDaysInMonth} days old`);
-      }
-    } else if (months === 0) {
-      setCalculatedAge(remainingDaysInMonth === 0 ? `${years} years old` : `${years} years ${remainingDaysInMonth} days old`);
-    } else {
-      const parts = [`${years} years`];
-      if (months > 0) parts.push(`${months} months`);
-      if (remainingDaysInMonth > 0) parts.push(`${remainingDaysInMonth} days`);
-      setCalculatedAge(`${parts.join(' ')} old`);
-    }
+    setCalculatedAge(dob ? formatAge(dayjs().diff(dob, "day"), "long") : "");
   };
+
 
   // Validate token on page load
   useEffect(() => {
@@ -449,7 +417,7 @@ export const Registration: React.FC = () => {
         </span>
       }
     >
-      <div className="mx-auto max-w-2xl px-4 pb-32 pt-6 sm:px-6 sm:pt-10">
+      <div className="mx-auto max-w-2xl px-4 pb-10 pt-5 sm:px-6 sm:pt-10">
         {/* Header */}
         <div className="mb-6 text-center animate-fade-up">
           <h1 className="m-0 text-[26px] font-extrabold leading-tight text-slate-900 sm:text-[32px]">
@@ -543,7 +511,7 @@ export const Registration: React.FC = () => {
               : undefined
           }
           onValuesChange={(changedValues) => {
-            if (changedValues.dob) calculateAge(changedValues.dob);
+            if ("dob" in changedValues) calculateAge(changedValues.dob ?? null);
           }}
         >
           <section key={current.key} className="surface p-5 animate-fade-up sm:p-7">
@@ -577,22 +545,22 @@ export const Registration: React.FC = () => {
               <Form.Item
                 name="dob"
                 label="Date of birth"
-                rules={[{ required: true, message: "Please enter your date of birth" }]}
+                rules={[
+                  { required: true, message: "Please choose your day, month and year of birth" },
+                  {
+                    validator: (_, val) =>
+                      val && dayjs(val).isAfter(dayjs(), "day")
+                        ? Promise.reject(new Error("Date of birth can't be in the future"))
+                        : Promise.resolve(),
+                  },
+                ]}
                 extra={
                   calculatedAge ? (
                     <span className="font-medium text-teal-700">Age: {calculatedAge}</span>
-                  ) : (
-                    "Type it as DD-MM-YYYY or pick from the calendar"
-                  )
+                  ) : undefined
                 }
               >
-                <DatePicker
-                  className="w-full"
-                  placeholder="DD-MM-YYYY"
-                  format={["DD-MM-YYYY", "DD/MM/YYYY", "YYYY-MM-DD"]}
-                  disabledDate={(cur) => cur && cur >= dayjs().startOf("day")}
-                  onChange={(date) => calculateAge(date)}
-                />
+                <DobSelect />
               </Form.Item>
               <Form.Item name="sex" label="Sex" rules={[{ required: true, message: "Please choose one" }]} className="!mb-0">
                 <Radio.Group
@@ -751,13 +719,12 @@ export const Registration: React.FC = () => {
             )}
           </section>
         </Form>
-      </div>
 
-      {/* Sticky action bar */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3 sm:px-6">
+        {/* Actions (inline — a fixed bar jumps around when the phone keyboard opens) */}
+        <div className="mt-5">
+        <div className="flex items-center gap-3">
           {step > 0 ? (
-            <Button size="large" icon={<ArrowLeftOutlined />} onClick={() => goTo(step - 1)} className="!h-12">
+            <Button size="large" icon={<ArrowLeftOutlined />} onClick={() => goTo(step - 1)} className="!h-[52px]">
               Back
             </Button>
           ) : (
@@ -770,7 +737,7 @@ export const Registration: React.FC = () => {
             size="large"
             loading={loading}
             onClick={isReview ? submitAll : next}
-            className="!ml-auto !h-12 flex-1 !text-[15.5px] !font-semibold sm:!flex-none sm:!px-10"
+            className="!ml-auto !h-[52px] flex-1 !text-[16px] !font-semibold sm:!flex-none sm:!px-10"
           >
             {isReview ? (
               loading ? "Submitting…" : tokenValid ? "Confirm & check in" : existingRegistration ? "Save my details" : "Submit"
@@ -782,6 +749,8 @@ export const Registration: React.FC = () => {
           </Button>
         </div>
       </div>
+      </div>
+
     </PublicShell>
   );
 };

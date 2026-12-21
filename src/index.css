@@ -346,3 +346,39 @@ h1, h2, .font-display {
 .recharts-surface:focus, .recharts-wrapper:focus, .recharts-sector:focus { outline: none; }
 h3 { font-family: var(--font-display); letter-spacing: -0.005em; }
 h1, h2, h3, .font-display { word-spacing: 0.06em; }
+
+/* ================= Phone stability ================= */
+html {
+  /* stop iOS/Android from inflating text on rotation */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* iOS Safari zooms the page when a focused field's text is < 16px.
+   Keep every editable field at 16px on touch screens. */
+@media (max-width: 1024px), (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  .ant-input,
+  .ant-input-affix-wrapper input,
+  .ant-select-selection-search-input,
+  .ant-picker-input > input,
+  .react-tel-input .form-control {
+    font-size: 16px !important;
+  }
+}
+
+/* DOB dropdowns: error state + no iOS gradient */
+.dob-select { -webkit-appearance: none; background-image: none; }
+.ant-form-item-has-error .dob-select { border-color: #dc2626; }
+
+/* Avoid layout jumps: reserve scrollbar space on desktop, no hover lift on touch */
+@media (hover: none) {
+  .surface-hover:hover { transform: none; }
+}
