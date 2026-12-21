@@ -16,12 +16,13 @@ import {
   LineChartOutlined,
   PieChartOutlined,
   TrophyOutlined,
+  BugOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { useAuth } from "../context/AuthContext";
-import { adminService, registrationService, DashboardStats } from "../services/api";
+import { adminService, registrationService, DashboardStats, errorLogService } from "../services/api";
 import { Registration } from "../types";
 import { StatCard, Section, PersonAvatar, EmptyState, AnimatedNumber } from "../components/ui";
 import { RegistrationsAreaChart, SplitBar, RankedBars, DayPoint } from "../components/charts";
@@ -53,6 +54,7 @@ export const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<7 | 14>(14);
   const [setup, setSetup] = useState<{ doctors: number; devices: number } | null>(null);
+  const [problems, setProblems] = useState<{ total: number; client: number; server: number; network: number } | null>(null);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -74,6 +76,9 @@ export const Dashboard: React.FC = () => {
           isAdmin ? adminService.getUsers({ role: "doctor", limit: 1 }).catch(() => null) : null,
           isAdmin ? adminService.getDevices({ limit: 1 }).catch(() => null) : null,
         ]);
+        if (isAdmin) {
+          errorLogService.summary().then((r) => setProblems(r.last24h)).catch(() => undefined);
+        }
         setStats(s);
         setWindowRegs(win.registrations);
         if (isAdmin && docs && devs) {
@@ -239,6 +244,30 @@ export const Dashboard: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* ---------------- Problems in the last 24h (admin) ---------------- */}
+      {isAdmin && problems && problems.total > 0 && (
+        <button
+          onClick={() => navigate("/error-logs")}
+          className="flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-rose-200 bg-rose-50/80 p-4 text-left transition hover:bg-rose-50"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-lg text-rose-600">
+            <BugOutlined />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14.5px] font-semibold text-rose-900">
+              {problems.total} {problems.total === 1 ? "problem" : "problems"} in the last 24 hours
+            </span>
+            <span className="block text-[13px] text-rose-800/80">
+              {problems.client} on phones/computers · {problems.server} on the server
+              {problems.network > 0 && ` · ${problems.network} connection issues`}
+            </span>
+          </span>
+          <span className="whitespace-nowrap text-[13px] font-semibold text-rose-700">
+            View error log <ArrowRightOutlined />
+          </span>
+        </button>
+      )}
 
       {/* ---------------- First-run setup checklist (admin) ---------------- */}
       {isAdmin && setup && !loading && (setup.doctors === 0 || setup.devices === 0 || !stats.totalRegistrations) && (() => {

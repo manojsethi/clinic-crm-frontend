@@ -41,6 +41,22 @@ import { formatAge } from "../utils/format";
 
 const { TextArea } = Input;
 
+const editKeyName = (token: string) => `clinic-crm:edit:${token}`;
+const getEditKey = (token: string) => {
+  try {
+    return localStorage.getItem(editKeyName(token));
+  } catch {
+    return null;
+  }
+};
+const saveEditKey = (token: string, key: string) => {
+  try {
+    localStorage.setItem(editKeyName(token), key);
+  } catch {
+    // private mode: editing later just won't be available
+  }
+};
+
 const STEPS = [
   { key: "about", short: "You", title: "About you", sub: "Tell us who you are", icon: <UserOutlined />, fields: ["name", "dob", "sex"] },
   { key: "contact", short: "Contact", title: "Contact details", sub: "So the clinic can reach you", icon: <ContactsOutlined />, fields: ["contactNumber", "email", "address"] },
@@ -57,7 +73,8 @@ export const Registration: React.FC = () => {
   const [selectedCountry, setSelectedCountry] = useState<any>("in");
   const [calculatedAge, setCalculatedAge] = useState<string>("");
   const [searchParams] = useSearchParams();
-  const [done, setDone] = useState<null | "created" | "updated" | "pending">(null);
+  const [done, setDone] = useState<null | "created" | "updated" | "used">(null);
+  const [linkState, setLinkState] = useState<"valid" | "used" | "invalid">("valid");
   const [step, setStep] = useState(0);
   const allValues = Form.useWatch([], form);
 
@@ -89,7 +106,7 @@ export const Registration: React.FC = () => {
   };
 
   const { notification } = useApp();
-  const { socket, consumeQR: socketConsumeQR, joinRoom } = useSocket();
+  const { socket, joinRoom } = useSocket();
   const { clearRegistrationContext } = useRegistrationContext();
   const tokenId = searchParams.get("token");
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -104,53 +121,36 @@ export const Registration: React.FC = () => {
   useEffect(() => {
     const validateToken = async () => {
       if (!tokenId) {
-        setValidatingToken(false);
+        setLinkState("invalid");
         setTokenValid(false);
+        setValidatingToken(false);
         return;
       }
 
       try {
         const tokenValidation = await qrService.validateToken(tokenId);
-        setTokenValid(tokenValidation.token?.tokenInfo?.valid);
-        
-        // Extract roomId from token validation response
+        const valid = !!tokenValidation.token?.tokenInfo?.valid;
+        setTokenValid(valid);
+        setLinkState(valid ? "valid" : "used");
+
         const tokenRoomId = tokenValidation.token?.tokenInfo?.roomId;
-        if (tokenRoomId) {
-          setRoomId(tokenRoomId);
-          console.log("🏠 RoomId extracted from token:", tokenRoomId);
-        } else {
-          console.log("⚠️ No roomId found in token");
-        }
+        if (tokenRoomId) setRoomId(tokenRoomId);
 
-        // Always try to fetch existing registration data, regardless of token validity
-        try {
-          const registration = await registrationService.getRegistrationByToken(
-            tokenId
-          );
-          setExistingRegistration(registration);
-          console.log("Found existing registration:", registration);
-        } catch (error) {
-          console.log("No existing registration found for token");
-          setExistingRegistration(null);
+        // A used link only opens for editing on the phone that submitted it
+        // (it holds the private edit key). Everyone else sees "already used".
+        const key = getEditKey(tokenId);
+        if (!valid && key) {
+          try {
+            const registration = await registrationService.getRegistrationByToken(tokenId, key);
+            setExistingRegistration(registration);
+          } catch {
+            setExistingRegistration(null);
+          }
         }
-      } catch (error) {
-        console.error("Token validation error:", error);
+      } catch {
+        // validate endpoint answers 400 for unknown tokens
         setTokenValid(false);
-
-        // Even if token validation fails, try to fetch existing registration
-        try {
-          const registration = await registrationService.getRegistrationByToken(
-            tokenId
-          );
-          setExistingRegistration(registration);
-          console.log(
-            "Found existing registration despite token validation failure:",
-            registration
-          );
-        } catch (regError) {
-          console.log("No existing registration found");
-          setExistingRegistration(null);
-        }
+        setLinkState("invalid");
       } finally {
         setValidatingToken(false);
       }
@@ -239,77 +239,39 @@ export const Registration: React.FC = () => {
         symptoms: values.symptoms,
       };
 
-      // If token is valid, create new registration
-      if (tokenValid) {
-        const response = await registrationService.createRegistration(
-          tokenId,
-          registrationData
-        );
-
-        notification.success({
-          message:
-            response.msg ||
-            "Registration successful! You will be called shortly.",
-        });
-
-        // Consume QR to generate new one for the room
-        try {
-          console.log(
-            "🔄 Consuming QR after successful registration:",
-            tokenId,
-            "with roomId:",
-            roomId
-          );
-          socketConsumeQR(tokenId, roomId || undefined);
-          console.log("✅ QR consumption initiated after form submission");
-        } catch (qrError: any) {
-          console.error(
-            "❌ QR consumption failed after registration:",
-            qrError
-          );
-          // Don't show error to user as registration was successful
-        }
-
-        setDone("created");
-      } else if (existingRegistration) {
-        // Token is consumed but registration exists, update the existing registration
+      if (existingRegistration) {
+        // Same phone, editing its own submission (authorised by the edit key)
         try {
           const response = await registrationService.updateRegistrationByToken(
             tokenId,
-            registrationData
+            registrationData,
+            getEditKey(tokenId) ?? ""
           );
-
-          notification.success({
-            message:
-              response.msg || "Registration information updated successfully!",
-          });
-
+          notification.success({ message: response.msg || "Your details were updated" });
           setDone("updated");
         } catch (error: any) {
           message.error(
-            error.response?.data?.msg || "Failed to update registration"
+            error.response?.data?.msg ||
+              "Couldn't save your changes. Please check your internet connection and try again."
           );
         }
-      } else {
-        // Token is invalid and no existing registration, still try to create registration
-        try {
-          await registrationService.createRegistration(
-            tokenId,
-            registrationData
-          );
+        return;
+      }
 
-          notification.success({
-            message: "Registration information submitted successfully!",
-          });
-          setDone("created");
-        } catch (error: any) {
-          // If registration creation fails due to invalid token, show a different message
-          notification.warning({
-            message:
-              "Information submitted. Please contact the clinic for further assistance.",
-          });
-
-          setDone("pending");
+      try {
+        // The server claims the QR code and refreshes the clinic screen itself,
+        // so nothing here depends on the phone's live connection.
+        const response = await registrationService.createRegistration(tokenId, registrationData);
+        if (response.editKey) saveEditKey(tokenId, response.editKey);
+        setDone("created");
+      } catch (error: any) {
+        if (error.response?.status === 409) {
+          // Someone (or another device) already used this code
+          setDone("used");
+        } else if (!error.response) {
+          message.error("No internet connection. Please check your connection and tap Confirm again.");
+        } else {
+          message.error(error.response?.data?.msg || "Registration failed. Please try again.");
         }
       }
     } catch (error: any) {
@@ -334,9 +296,9 @@ export const Registration: React.FC = () => {
         tone: "teal" as const,
         icon: <CheckCircleFilled />,
       },
-      pending: {
-        title: "Information received",
-        text: "We couldn't link this to an active session. Please show this screen to the front desk.",
+      used: {
+        title: "This QR code was already used",
+        text: "Each code works for one patient only. Please scan the new code on the clinic screen, or ask the front desk for help.",
         tone: "amber" as const,
         icon: <InfoCircleFilled />,
       },
@@ -364,19 +326,37 @@ export const Registration: React.FC = () => {
     );
   }
 
-  if (!tokenId || (tokenValid === false && !existingRegistration)) {
+  if (linkState === "invalid") {
     return (
       <PublicShell>
         <CenterCard
           icon={<ExclamationCircleFilled />}
           tone="rose"
-          title={!tokenId ? "Invalid link" : "This link has expired"}
-          description={
-            !tokenId
-              ? "This registration link isn't valid. Please scan the QR code at the clinic again."
-              : "Each QR code works only once. Please scan the latest code shown on the clinic device."
-          }
+          title="Invalid link"
+          description="This registration link isn't valid. Please scan the QR code on the clinic screen again."
         />
+      </PublicShell>
+    );
+  }
+
+  if (linkState === "used" && !existingRegistration) {
+    return (
+      <PublicShell>
+        <CenterCard
+          icon={<InfoCircleFilled />}
+          tone="amber"
+          title="This QR code was already used"
+          description="Each code works for one patient only, and a registration was already submitted with it."
+        >
+          <div className="surface space-y-3 p-4 text-left text-[14px] text-slate-600">
+            <div>
+              <b className="text-slate-900">Just registered?</b> You're all set — please take a seat.
+            </div>
+            <div>
+              <b className="text-slate-900">New patient?</b> Scan the new code shown on the clinic screen.
+            </div>
+          </div>
+        </CenterCard>
       </PublicShell>
     );
   }

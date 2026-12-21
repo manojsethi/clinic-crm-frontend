@@ -21,17 +21,27 @@ import {
   getRefreshToken,
   setTokens,
 } from "../utils/token";
+import { newRequestId, reportAxiosError } from "../utils/errorReporter";
 
 const API_BASE_URL = `${import.meta.env.VITE_CLINIC_BACKEND_URL}/api`;
 
 const api = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true, // Important for cookie-based auth
+  // Never let a request hang forever on a weak mobile network
+  timeout: 30000,
 });
+
+/** Tag a request with what the user was doing — shown in the admin Error log. */
+const as = (action: string, extra: Record<string, unknown> = {}) => ({ action, ...extra }) as any;
 
 // Request interceptor to add auth token
 api.interceptors.request.use(
   (config) => {
+    // Shared id: lets the Error log match this request with what the server saw
+    config.headers["X-Request-Id"] = newRequestId();
+    (config as any).metadata = { startedAt: Date.now() };
+
     // Skip authentication for public endpoints
     if (config.url?.includes('/files/qr/')) {
       return config;
@@ -52,6 +62,13 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
+    // Send failures to the admin Error log (never blocks or throws)
+    try {
+      reportAxiosError(error);
+    } catch {
+      /* ignore */
+    }
+
     const originalRequest = error.config;
     const status = error.response?.status;
     // A failed login/refresh is a real answer, not an expired session:
@@ -99,7 +116,8 @@ export const authService = {
   login: async (credentials: LoginRequest): Promise<LoginResponse> => {
     const response: AxiosResponse<LoginResponse> = await api.post(
       "/auth/login",
-      credentials
+      credentials,
+      as("Staff sign-in")
     );
     return response.data;
   },
@@ -139,7 +157,7 @@ export const qrService = {
       msg: string;
       valid: boolean;
       token?: any;
-    }> = await api.get(`/qr/validate/${tokenId}`);
+    }> = await api.get(`/qr/validate/${tokenId}`, as("Patient opened registration link"));
     return response.data;
   },
   consumeQr: async (qr: string, roomId?: string): Promise<QRData> => {
@@ -169,23 +187,29 @@ export const registrationService = {
   createRegistration: async (
     tokenId: string,
     data: RegistrationData
-  ): Promise<{ msg: string; registration: Registration }> => {
-    const response: AxiosResponse<{ msg: string; registration: Registration }> =
-      await api.post(`/registration/${tokenId}`, data);
+  ): Promise<{ msg: string; registration: Registration; editKey?: string }> => {
+    const response: AxiosResponse<{ msg: string; registration: Registration; editKey?: string }> =
+      await api.post(`/registration/${tokenId}`, data, as("Patient submitted registration"));
     return response.data;
   },
-  getRegistrationByToken: async (tokenId: string): Promise<Registration> => {
+  getRegistrationByToken: async (tokenId: string, editKey: string): Promise<Registration> => {
     const response: AxiosResponse<Registration> = await api.get(
-      `/registration/token/${tokenId}`
+      `/registration/token/${tokenId}`,
+      as("Patient reopened own registration", { headers: { "x-edit-key": editKey } })
     );
     return response.data;
   },
   updateRegistrationByToken: async (
     tokenId: string,
-    data: RegistrationData
+    data: RegistrationData,
+    editKey: string
   ): Promise<{ msg: string; registration: Registration }> => {
     const response: AxiosResponse<{ msg: string; registration: Registration }> =
-      await api.put(`/registration/token/${tokenId}`, data);
+      await api.put(
+        `/registration/token/${tokenId}`,
+        data,
+        as("Patient updated registration", { headers: { "x-edit-key": editKey } })
+      );
     return response.data;
   },
 
@@ -247,6 +271,52 @@ export interface DashboardStats {
   validTokens: number;
   consumedTokens: number;
 }
+
+export type ErrorLogEntry = {
+  _id: string;
+  source: "client" | "server";
+  level: "error" | "warning";
+  kind: string;
+  diagnosis?: string;
+  message: string;
+  action?: string;
+  page?: string;
+  method?: string;
+  endpoint?: string;
+  statusCode?: number;
+  responseMessage?: string;
+  errorCode?: string;
+  requestId?: string;
+  durationMs?: number;
+  device?: { type?: string; os?: string; browser?: string; userAgent?: string; screen?: string; language?: string };
+  network?: { online?: boolean; type?: string; effectiveType?: string; rttMs?: number; downlinkMbps?: number; saveData?: boolean };
+  user?: { id?: string; role?: string };
+  serverSaw?: { received?: boolean; status?: number; durationMs?: number; finished?: boolean; receivedAt?: string };
+  details?: { stack?: string; serverOutput?: string[]; output?: string; context?: Record<string, unknown>; queuedOffline?: boolean; occurredAt?: string };
+  createdAt: string;
+};
+
+export const errorLogService = {
+  list: async (params: {
+    page?: number;
+    limit?: number;
+    source?: string;
+    level?: string;
+    search?: string;
+    sinceHours?: number;
+  }): Promise<{ logs: ErrorLogEntry[]; pagination: Pagination }> => {
+    const response = await api.get("/admin/error-logs", { params });
+    return response.data;
+  },
+  summary: async (): Promise<{ last24h: { total: number; client: number; server: number; network: number } }> => {
+    const response = await api.get("/admin/error-logs/summary");
+    return response.data;
+  },
+  clear: async (): Promise<{ msg: string; deleted: number }> => {
+    const response = await api.delete("/admin/error-logs");
+    return response.data;
+  },
+};
 
 export const adminService = {
   getStats: async (): Promise<DashboardStats> => {
@@ -353,6 +423,7 @@ export const fileManagerService = {
       "/files/upload",
       formData,
       {
+        timeout: 0, // uploads can take long on slow connections
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -396,6 +467,7 @@ export const fileManagerService = {
 
   downloadFile: async (id: string): Promise<Blob> => {
     const response: AxiosResponse<Blob> = await api.get(`/files/${id}/download`, {
+      timeout: 0,
       responseType: "blob",
     });
     return response.data;
@@ -409,7 +481,8 @@ export const fileManagerService = {
 
   accessFileByQR: async (fileId: string): Promise<{ success: boolean; message: string; file: FileItem }> => {
     const response: AxiosResponse<{ success: boolean; message: string; file: FileItem }> = await api.get(
-      `/files/qr/${fileId}`
+      `/files/qr/${fileId}`,
+      as("Patient opened shared file")
     );
     return response.data;
   },
@@ -417,6 +490,8 @@ export const fileManagerService = {
   /** Public (no login) download for patients who scanned a file's QR code. */
   downloadFileByQR: async (fileId: string): Promise<Blob> => {
     const response: AxiosResponse<Blob> = await api.get(`/files/qr/${fileId}/download`, {
+      ...as("Patient downloaded shared file"),
+      timeout: 0,
       responseType: "blob",
     });
     return response.data;

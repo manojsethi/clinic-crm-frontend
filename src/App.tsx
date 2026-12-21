@@ -19,6 +19,7 @@ import { RegistrationDetail } from "./pages/RegistrationDetail";
 import { UserManagement } from "./pages/UserManagement";
 import Devices from "./pages/Devices";
 import FileManager from "./pages/FileManager";
+import ErrorLogs from "./pages/ErrorLogs";
 
 function App() {
   return (
@@ -131,6 +132,16 @@ function App() {
                   <ProtectedRoute requiredRole="admin">
                     <Layout>
                       <Devices />
+                    </Layout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/error-logs"
+                element={
+                  <ProtectedRoute requiredRole="admin">
+                    <Layout>
+                      <ErrorLogs />
                     </Layout>
                   </ProtectedRoute>
                 }

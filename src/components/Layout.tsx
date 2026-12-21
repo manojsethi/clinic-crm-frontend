@@ -11,6 +11,7 @@ import {
   FolderOpenOutlined,
   SolutionOutlined,
   TabletOutlined,
+  BugOutlined,
   MenuOutlined,
   DownOutlined,
   HomeOutlined,
@@ -22,6 +23,7 @@ import { useNavigate, useLocation, Link } from "react-router-dom";
 import { Brand, PersonAvatar } from "./ui";
 import { roleMeta, isMac } from "../utils/format";
 import { CommandPalette } from "./CommandPalette";
+import { errorLogService } from "../services/api";
 
 const { Header, Sider, Content } = AntLayout;
 
@@ -33,6 +35,7 @@ const routeTitles: Record<string, string> = {
   "/users": "Staff & doctors",
   "/devices": "Devices",
   "/file-manager": "Files & QR codes",
+  "/error-logs": "Error log",
 };
 
 const SIDER_KEY = "clinic-crm:sider-collapsed";
@@ -83,6 +86,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   };
 
   const role = user?.role;
+
+  // Live count of problems in the last 24h, shown next to "Error log"
+  const [errorCount, setErrorCount] = useState(0);
+  useEffect(() => {
+    if (role !== "admin") return;
+    let alive = true;
+    const fetchCount = () =>
+      errorLogService
+        .summary()
+        .then((r) => alive && setErrorCount(r.last24h.total))
+        .catch(() => undefined);
+    fetchCount();
+    const t = setInterval(fetchCount, 120000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [role, location.pathname]);
   const menuItems: MenuProps["items"] = useMemo(() => {
     const groups: MenuProps["items"] = [
       { type: "group", label: "Overview", children: [{ key: "/dashboard", icon: <AppstoreOutlined />, label: "Dashboard" }] },
@@ -104,10 +125,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         children: [
           { key: "/users", icon: <TeamOutlined />, label: "Staff & doctors" },
           { key: "/devices", icon: <TabletOutlined />, label: "Devices" },
+          {
+            key: "/error-logs",
+            icon: <BugOutlined />,
+            label: (
+              <span className="flex items-center justify-between gap-2">
+                Error log
+                {errorCount > 0 && (
+                  <span className="min-w-5 rounded-full bg-rose-500 px-1.5 text-center text-[11px] font-bold leading-5 text-white">
+                    {errorCount > 99 ? "99+" : errorCount}
+                  </span>
+                )}
+              </span>
+            ),
+          },
         ],
       });
     return groups;
-  }, [role]);
+  }, [role, errorCount]);
 
   const collapsedItems: MenuProps["items"] = useMemo(
     () => (menuItems ?? []).flatMap((g: any) => (g?.type === "group" ? g.children : [g])),

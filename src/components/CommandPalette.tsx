@@ -8,6 +8,7 @@ import {
   FolderOpenOutlined,
   TeamOutlined,
   TabletOutlined,
+  BugOutlined,
   LogoutOutlined,
   EnterOutlined,
   UserOutlined,
@@ -96,6 +97,7 @@ export const CommandPalette: React.FC<{ open: boolean; onClose: () => void }> = 
     if (role === "admin") {
       list.push({ id: "users", group: "Pages", label: "Staff & doctors", icon: <TeamOutlined />, run: go("/users") });
       list.push({ id: "dev", group: "Pages", label: "Devices", icon: <TabletOutlined />, run: go("/devices") });
+      list.push({ id: "errs", group: "Pages", label: "Error log", hint: "Problems on phones & server", icon: <BugOutlined />, run: go("/error-logs") });
     }
     list.push({
       id: "out",

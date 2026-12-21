@@ -6,6 +6,11 @@ import "@ant-design/v5-patch-for-react-19";
 import "./index.css";
 import App from "./App.tsx";
 import { theme } from "./theme/theme";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { installErrorReporting } from "./utils/errorReporter";
+
+// Report crashes and failed requests to the admin Error log
+installErrorReporting();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -13,7 +18,9 @@ createRoot(document.getElementById("root")!).render(
     <StyleProvider layer>
       <ConfigProvider theme={theme}>
         <AntdApp>
-          <App />
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
         </AntdApp>
       </ConfigProvider>
     </StyleProvider>
