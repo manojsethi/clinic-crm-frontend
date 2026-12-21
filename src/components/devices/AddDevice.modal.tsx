@@ -34,17 +34,24 @@ const AddDeviceModal = ({
   };
   return (
     <Modal
-      title={"Create New Device"}
+      title={
+        <div>
+          <div className="text-[17px] font-semibold">Register a device</div>
+          <div className="text-[13px] font-normal text-slate-500">A tablet or kiosk that shows the patient QR code.</div>
+        </div>
+      }
       open={isModalVisible}
       onCancel={() => {
         handleOnCloseModal();
       }}
       footer={null}
-      width={500}
+      width={520}
+      destroyOnHidden
+      centered
     >
       <DeviceForm
         loading={isSubmitting}
-        buttonTitle="Create"
+        buttonTitle="Register device"
         handleOnCancel={handleOnCloseModal}
         handleOnSubmit={handleCreateNewDevice}
       />

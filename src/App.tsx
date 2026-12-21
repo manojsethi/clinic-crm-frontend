@@ -4,7 +4,6 @@ import {
   Route,
   Navigate,
 } from "react-router-dom";
-import { ConfigProvider } from "antd";
 import { AuthProvider } from "./context/AuthContext";
 import { RegistrationProvider } from "./context/RegistrationContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -18,20 +17,12 @@ import { Dashboard } from "./pages/Dashboard";
 import { RegistrationManagement } from "./pages/RegistrationManagement";
 import { RegistrationDetail } from "./pages/RegistrationDetail";
 import { UserManagement } from "./pages/UserManagement";
-import "./App.css";
 import Devices from "./pages/Devices";
 import FileManager from "./pages/FileManager";
 
 function App() {
   return (
-    <ConfigProvider
-      theme={{
-        token: {
-          colorPrimary: "#1890ff",
-          borderRadius: 8,
-        },
-      }}
-    >
+    <>
       <AuthProvider>
         <RegistrationProvider>
           <Router>
@@ -150,7 +141,7 @@ function App() {
           </Router>
         </RegistrationProvider>
       </AuthProvider>
-    </ConfigProvider>
+    </>
   );
 }
 

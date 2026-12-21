@@ -1,7 +1,7 @@
-import { Button, Form, Input, Space } from "antd";
+import { Button, Form, Input } from "antd";
 import { useForm } from "antd/es/form/Form";
+import { NumberOutlined, TabletOutlined } from "@ant-design/icons";
 import { Device, DeviceRequest } from "../../types";
-
 
 const DeviceForm = ({
   handleOnSubmit,
@@ -24,40 +24,46 @@ const DeviceForm = ({
       form={form}
       layout="vertical"
       onFinish={handleOnSubmit}
+      requiredMark={false}
+      size="large"
+      className="!pt-2"
     >
       <Form.Item
         name="deviceId"
         label="Device ID"
+        extra="A short unique code, e.g. the label stuck on the tablet."
         rules={[
-          { required: true, message: "Please input device ID!" },
-          { min: 1, message: "Device ID cannot be empty!" },
-          { max: 50, message: "Device ID cannot exceed 50 characters!" }
+          { required: true, message: "Enter a device ID" },
+          { max: 50, message: "Max 50 characters" },
         ]}
       >
-        <Input placeholder="Enter unique device ID" maxLength={50} />
+        <Input
+          prefix={<NumberOutlined className="!text-slate-400" />}
+          placeholder="e.g. TAB-01"
+          maxLength={50}
+        />
       </Form.Item>
 
       <Form.Item
         name="deviceName"
-        label="Device Name"
-        rules={[{ required: true, message: "Please input device name!" }]}
+        label="Display name"
+        extra="Where it is — shown to staff when starting a session."
+        rules={[{ required: true, message: "Enter a device name" }]}
       >
-        <Input placeholder="Enter device name" />
+        <Input
+          prefix={<TabletOutlined className="!text-slate-400" />}
+          placeholder="e.g. Reception tablet, Room 2"
+        />
       </Form.Item>
 
-    
-      <Form.Item className="mb-0">
-        <Space className="w-full justify-end">
-          <Button onClick={handleOnCancel}>Cancel</Button>
-          <Button loading={loading} type="primary" htmlType="submit">
-            {buttonTitle}
-          </Button>
-        </Space>
-      </Form.Item>
+      <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-5">
+        <Button onClick={handleOnCancel}>Cancel</Button>
+        <Button loading={loading} type="primary" htmlType="submit">
+          {buttonTitle}
+        </Button>
+      </div>
     </Form>
   );
 };
 
 export default DeviceForm;
-
-

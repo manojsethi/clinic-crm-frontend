@@ -37,17 +37,24 @@ const UpdateDeviceModal = ({
 
   return (
     <Modal
-      title={"Update Device"}
+      title={
+        <div>
+          <div className="text-[17px] font-semibold">Edit device</div>
+          <div className="text-[13px] font-normal text-slate-500">Update the device ID or display name.</div>
+        </div>
+      }
       open={isModalVisible}
       onCancel={() => {
         handleOnCloseModal();
       }}
       footer={null}
-      width={500}
+      width={520}
+      destroyOnHidden
+      centered
     >
       <DeviceForm
         initialValues={initialValues}
-        buttonTitle="Update"
+        buttonTitle="Save changes"
         loading={isSubmitting}
         handleOnCancel={handleOnCloseModal}
         handleOnSubmit={handleUpdateDevice as any}

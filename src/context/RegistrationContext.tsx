@@ -18,6 +18,7 @@ interface RegistrationContextType {
 
 const RegistrationContext = createContext<RegistrationContextType | undefined>(undefined);
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useRegistrationContext = () => {
   const context = useContext(RegistrationContext);
   if (!context) {

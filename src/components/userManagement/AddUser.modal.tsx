@@ -34,17 +34,24 @@ const AddUserModal = ({
   };
   return (
     <Modal
-      title={"Create New User"}
+      title={
+        <div>
+          <div className="text-[17px] font-semibold">Add a team member</div>
+          <div className="text-[13px] font-normal text-slate-500">They can sign in right away with these credentials.</div>
+        </div>
+      }
       open={isModalVisible}
       onCancel={() => {
         handleOnCloseModal();
       }}
       footer={null}
-      width={500}
+      width={520}
+      destroyOnHidden
+      centered
     >
       <UserManagementForm
         loading={isSubmitting}
-        buttonTitle="Create"
+        buttonTitle="Add member"
         handleOnCancel={handleOnCloseModal}
         handleOnSubmit={handleCreateNewUser}
       />

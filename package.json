@@ -10,6 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@ant-design/cssinjs": "^1.24.0",
+    "@ant-design/icons": "^5.6.1",
+    "@ant-design/v5-patch-for-react-19": "^1.0.3",
     "@tailwindcss/vite": "^4.1.13",
     "@types/qrcode": "^1.5.5",
     "@types/socket.io-client": "^1.4.36",
@@ -27,6 +30,8 @@
     "react-phone-input-2": "^2.15.1",
     "react-phone-number-input": "^3.4.12",
     "react-router-dom": "^7.9.3",
+    "recharts": "^3.11.3",
+    "rehype-sanitize": "^6.0.0",
     "socket.io-client": "^4.8.1",
     "tailwindcss": "^4.1.13"
   },

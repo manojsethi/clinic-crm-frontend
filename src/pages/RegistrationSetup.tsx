@@ -1,21 +1,23 @@
 import React, { useState, useEffect } from "react";
-import { Card, Typography, Button, Steps, message, Space, Tooltip } from "antd";
+import { Button, message, Tooltip, Spin, Popconfirm, Modal, Input } from "antd";
 import {
   QrcodeOutlined,
   CameraOutlined,
   UserOutlined,
-  CheckCircleOutlined,
-  ArrowLeftOutlined,
   CopyOutlined,
+  FormOutlined,
+  TabletOutlined,
+  PoweroffOutlined,
+  KeyOutlined,
+  DisconnectOutlined,
 } from "@ant-design/icons";
+import { QRCodeSVG } from "qrcode.react";
+import { Brand, StatusPill, CenterCard } from "../components/ui";
 import { useNavigate } from "react-router-dom";
-import { QRDisplay } from "../components/QRDisplay";
 import { useSocket } from "../hooks/useSocket";
 import { qrService, deviceDoctorMappingService } from "../services/api";
 import { QRData } from "../types";
 import { useRegistrationContext } from "../context/RegistrationContext";
-
-const { Title, Text } = Typography;
 
 export const RegistrationSetup: React.FC = () => {
   const navigate = useNavigate();
@@ -201,10 +203,19 @@ export const RegistrationSetup: React.FC = () => {
     }
   }, [qrData, socketQr, currentRoom, loading]);
 
+  const [tokenModalOpen, setTokenModalOpen] = useState(false);
+  const [manualToken, setManualToken] = useState("");
+
   const handleManualEntry = () => {
-    const token = prompt("Please enter your registration token:");
+    setManualToken("");
+    setTokenModalOpen(true);
+  };
+
+  const submitManualToken = () => {
+    const token = manualToken.trim();
     if (token) {
-      navigate(`/register?token=${token}`);
+      setTokenModalOpen(false);
+      navigate(`/register?token=${encodeURIComponent(token)}`);
     }
   };
 
@@ -246,211 +257,184 @@ export const RegistrationSetup: React.FC = () => {
     }
   };
 
-  const steps = [
-    {
-      title: "Open Camera",
-      description: "Open your phone camera or QR scanner app",
-      icon: <CameraOutlined />,
-    },
-    {
-      title: "Scan QR Code",
-      description: "Point your camera at the QR code displayed at the clinic",
-      icon: <QrcodeOutlined />,
-    },
-    {
-      title: "Register",
-      description: "You will be redirected to the registration form",
-      icon: <CheckCircleOutlined />,
-    },
+  const kioskSteps = [
+    { icon: <CameraOutlined />, title: "Open camera", text: "Use your phone's camera app" },
+    { icon: <QrcodeOutlined />, title: "Scan the code", text: "Point it at the QR code above" },
+    { icon: <FormOutlined />, title: "Fill the form", text: "Takes about 2 minutes" },
   ];
 
   if (!deviceId || !doctorId) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md shadow-xl text-center">
-          <div className="text-6xl mb-4">❌</div>
-          <Title level={3} className="mb-2">
-            Invalid Setup
-          </Title>
-          <Text type="secondary">
-            Device and doctor information is missing.
-          </Text>
-          <Button type="primary" onClick={handleBack} className="mt-4">
-            Go Back
+      <div className="soft-canvas flex min-h-screen items-center justify-center p-4">
+        <CenterCard
+          icon={<DisconnectOutlined />}
+          tone="amber"
+          title="No active session"
+          description="This kiosk isn't paired with a device and doctor yet. Start a new intake session to show the QR code."
+        >
+          <Button type="primary" size="large" onClick={handleBack}>
+            Start intake session
           </Button>
-        </Card>
+        </CenterCard>
       </div>
     );
   }
 
+  const statusText = !isConnected
+    ? "Connecting to server…"
+    : !currentRoom
+    ? "Setting up secure session…"
+    : "Preparing QR code…";
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
-      {/* Modern Header */}
-      <div className="bg-white/80 backdrop-blur-sm shadow-lg border-b border-gray-200/50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-6">
-            <div className="flex items-center space-x-4">
-              <Button
-                type="text"
-                icon={<ArrowLeftOutlined />}
-                onClick={handleBack}
-                className="text-gray-600 hover:text-gray-800"
-              >
-                Back
+    <div className="brand-gradient relative flex min-h-screen flex-col overflow-hidden text-white">
+      <div className="grid-pattern pointer-events-none absolute inset-0 opacity-40" />
+
+      {/* Top bar */}
+      <header className="relative z-10 border-b border-white/10 bg-white/[0.03] backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
+          <Brand dark subtitle="Patient self check-in" />
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <span className="hidden items-center gap-2 rounded-full bg-white/5 px-3 py-1 text-[12.5px] text-slate-300 ring-1 ring-white/10 md:inline-flex">
+              <TabletOutlined /> {deviceName}
+            </span>
+            <StatusPill dark ok={isConnected && !!currentRoom} okLabel="Session live" badLabel={isConnected ? "Setting up" : "Offline"} />
+            <Popconfirm
+              title="End this intake session?"
+              description="The device will be released and the QR code stops working."
+              okText="End session"
+              okButtonProps={{ danger: true }}
+              onConfirm={handleBack}
+              placement="bottomRight"
+            >
+              <Button ghost icon={<PoweroffOutlined />} className="!border-white/20 !text-slate-200 hover:!border-rose-300 hover:!text-rose-200">
+                End session
               </Button>
-              <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center text-white text-xl font-bold shadow-lg">
-                🏥
-              </div>
-              <div>
-                <Title level={3} className="mb-0 text-gray-800">
-                  Patient Registration
-                </Title>
-                <Text type="secondary" className="text-sm text-gray-600">
-                  Registration Session Active
-                </Text>
-              </div>
-            </div>
-            <div className="flex items-center space-x-3">
-              <div
-                className={`w-3 h-3 rounded-full ${
-                  isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
-                }`}
-              ></div>
-              <Text className="text-sm font-medium text-gray-700">
-                {isConnected ? "Connected" : "Disconnected"}
-              </Text>
-            </div>
+            </Popconfirm>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Main Content */}
-      <div className="max-w-6xl mx-auto px-4 py-10">
-        {/* Heading & Context */}
-        <div className="mb-8">
-          <Title level={2} className="mb-1 text-gray-900">
-            Patient Registration Setup
-          </Title>
-          <Text type="secondary" className="text-base text-gray-600">
-            Scan the QR to open the registration form on the patient device.
-          </Text>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-          {/* QR Code Section */}
-          <div className="flex justify-center">
-            <div className="w-full max-w-md">
-              <QRDisplay
-                qrCode={composedQR}
-                isLoading={loading}
-                title="Registration QR Code"
-                description={`Scan this QR code with your phone camera to register with Dr. ${doctorName || 'the doctor'}`}
-              />
-              {!loading && !composedQR && (
-                <div className="mt-3 text-center">
-                  <Text type="secondary">
-                    {!isConnected
-                      ? "Connecting to server…"
-                      : !currentRoom
-                      ? "Setting up secure room…"
-                      : "Preparing QR code…"}
-                  </Text>
-                  <div className="mt-2">
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        if (deviceId && doctorId) {
-                          setLoading(true);
-                          if (!isConnected) {
-                            // Just wait for connection
-                            setLoading(false);
-                          } else if (!currentRoom) {
-                            joinDeviceDoctorRoom(deviceId, doctorId);
-                            setLastJoinAttemptAt(Date.now());
-                          } else {
-                            fetchQR();
-                          }
-                        }
-                      }}
-                    >
-                      {!isConnected
-                        ? "Retry connection"
-                        : !currentRoom
-                        ? "Retry room setup"
-                        : "Retry QR generation"}
-                    </Button>
-                  </div>
-                </div>
-              )}
-              <div className="mt-4 flex items-center justify-between">
-                <Space>
-                  <Tooltip title="Copy registration link">
-                    <Button
-                      icon={<CopyOutlined />}
-                      onClick={handleCopyLink}
-                      loading={isCopying}
-                    >
-                      Copy Link
-                    </Button>
-                  </Tooltip>
-                </Space>
-              </div>
+      {/* Main */}
+      <main className="relative z-10 flex flex-1 items-center">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-12 px-4 py-10 sm:px-8 lg:grid-cols-2 lg:gap-20">
+          {/* Copy */}
+          <div className="order-2 text-center lg:order-1 lg:text-left">
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-teal-400/10 px-3 py-1 text-[13px] font-medium text-teal-200 ring-1 ring-teal-300/20">
+              <UserOutlined /> Seeing Dr. {doctorName || "—"}
+            </div>
+            <h1 className="m-0 text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl xl:text-6xl">
+              Welcome!
               <br />
+              <span className="bg-gradient-to-r from-teal-300 to-sky-300 bg-clip-text text-transparent">
+                Scan to check in.
+              </span>
+            </h1>
+            <p className="mx-auto m-0 mt-5 max-w-lg text-[17px] leading-relaxed text-slate-300 lg:mx-0">
+              Register for your visit from your own phone — no app or account needed.
+            </p>
+
+            <div className="mt-10 grid grid-cols-3 gap-3 sm:gap-4">
+              {kioskSteps.map((s, i) => (
+                <div key={s.title} className="rounded-2xl bg-white/5 p-4 text-left ring-1 ring-white/10">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-400/15 text-lg text-teal-200">
+                      {s.icon}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500">0{i + 1}</span>
+                  </div>
+                  <div className="mt-3 text-[14px] font-semibold text-white">{s.title}</div>
+                  <div className="mt-0.5 hidden text-[12.5px] text-slate-400 sm:block">{s.text}</div>
+                </div>
+              ))}
             </div>
           </div>
-          <div className="space-y-6">
-            <Card className="h-full bg-white/80 backdrop-blur-sm border-0 shadow-xl">
-              <div className="p-6">
-                <div className="flex items-center mb-6">
-                  <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center text-white mr-3">
-                    📱
+
+          {/* QR */}
+          <div className="order-1 flex flex-col items-center lg:order-2">
+            <div className="relative rounded-[28px] bg-white p-6 shadow-[0_30px_80px_-20px_rgba(20,184,166,0.45)] sm:p-8">
+              <div className="relative flex h-[260px] w-[260px] items-center justify-center sm:h-[320px] sm:w-[320px]">
+                {composedQR && !loading ? (
+                  <>
+                    <QRCodeSVG value={composedQR} size={320} level="H" style={{ width: "100%", height: "100%" }} />
+                    <div className="qr-scan-line" />
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center gap-4 text-center">
+                    <Spin size="large" />
+                    <div className="text-[14px] font-medium text-slate-600">{statusText}</div>
+                    {!loading && (
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          if (deviceId && doctorId) {
+                            setLoading(true);
+                            if (!isConnected) {
+                              setLoading(false);
+                            } else if (!currentRoom) {
+                              joinDeviceDoctorRoom(deviceId, doctorId);
+                              setLastJoinAttemptAt(Date.now());
+                            } else {
+                              fetchQR();
+                            }
+                          }
+                        }}
+                      >
+                        {!isConnected ? "Retry connection" : !currentRoom ? "Retry setup" : "Retry"}
+                      </Button>
+                    )}
                   </div>
-                  <Title level={3} className="mb-0 text-gray-800">
-                    How to Register
-                  </Title>
-                </div>
-
-                <Steps
-                  direction="vertical"
-                  size="default"
-                  items={steps}
-                  className="mb-8"
-                />
-
-                <Button
-                  size="large"
-                  icon={<UserOutlined />}
-                  className="w-full h-14 bg-gradient-to-r from-blue-500 to-purple-600 border-0 text-white hover:from-blue-600 hover:to-purple-700 text-base font-medium"
-                  onClick={handleManualEntry}
-                >
-                  Enter Token Manually
-                </Button>
-
-                <div className="mt-6 p-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl border border-blue-200">
-                  <Text
-                    type="secondary"
-                    className="text-sm text-center block text-gray-600"
-                  >
-                    <strong className="text-gray-800">Need help?</strong> Ask
-                    the clinic staff for assistance.
-                  </Text>
-                </div>
+                )}
               </div>
-            </Card>
-          </div>
-        </div>
-      </div>
+              {/* corner accents */}
+              {["left-3 top-3 border-l-4 border-t-4 rounded-tl-xl", "right-3 top-3 border-r-4 border-t-4 rounded-tr-xl", "left-3 bottom-3 border-l-4 border-b-4 rounded-bl-xl", "right-3 bottom-3 border-r-4 border-b-4 rounded-br-xl"].map((c) => (
+                <span key={c} className={`absolute h-8 w-8 border-teal-500 ${c}`} />
+              ))}
+            </div>
 
-      {/* Modern Footer */}
-      <div className="bg-white/80 backdrop-blur-sm border-t border-gray-200/50 mt-16">
-        <div className="max-w-7xl mx-auto px-4 py-6">
-          <div className="text-center">
-            <Text className="text-sm text-gray-600">
-              © 2024 Clinic Registration System. All rights reserved.
-            </Text>
+            <div className="mt-6 text-center text-[13px] text-slate-400">
+              A new code appears automatically after each registration.
+            </div>
+
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Tooltip title="Copy the registration link (e.g. to send by SMS)">
+                <Button ghost icon={<CopyOutlined />} onClick={handleCopyLink} loading={isCopying} className="!border-white/20 !text-slate-200">
+                  Copy link
+                </Button>
+              </Tooltip>
+              <Button ghost icon={<KeyOutlined />} onClick={handleManualEntry} className="!border-white/20 !text-slate-200">
+                Enter token manually
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
+      </main>
+
+      <footer className="relative z-10 pb-6 text-center text-[12.5px] text-slate-500">
+        Need help? Please ask a member of staff at the front desk.
+      </footer>
+
+      <Modal
+        open={tokenModalOpen}
+        title="Enter registration token"
+        okText="Open form"
+        onOk={submitManualToken}
+        onCancel={() => setTokenModalOpen(false)}
+        okButtonProps={{ disabled: !manualToken.trim() }}
+        destroyOnHidden
+        centered
+      >
+        <p className="mt-0 text-slate-500">If the camera can't scan the code, type the token given by staff.</p>
+        <Input
+          autoFocus
+          size="large"
+          value={manualToken}
+          onChange={(e) => setManualToken(e.target.value)}
+          onPressEnter={submitManualToken}
+          placeholder="Paste or type token"
+          prefix={<KeyOutlined className="!text-slate-400" />}
+        />
+      </Modal>
     </div>
   );
 };

@@ -1,229 +1,263 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Table, Tag, Button, DatePicker, Input, Tooltip, message } from "antd";
+import type { TablePaginationConfig } from "antd";
 import {
-  Table,
-  Card,
-  Typography,
-  Tag,
-  Space,
-  Button,
-  DatePicker,
-  Input,
-  message,
-} from "antd";
-import {
-  UserOutlined,
   SearchOutlined,
   ReloadOutlined,
-  EyeOutlined,
+  ArrowRightOutlined,
+  InboxOutlined,
+  PhoneOutlined,
+  LockOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
+import dayjs from "dayjs";
 import { registrationService } from "../services/api";
 import { Registration } from "../types";
 import { useAuth } from "../context/AuthContext";
-import dayjs from "dayjs";
+import { PageHeader, PersonAvatar, EmptyState } from "../components/ui";
+import { ageInDays, formatAge } from "../utils/format";
 
-const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
+type Range = [dayjs.Dayjs, dayjs.Dayjs] | null;
+
+const sexTone: Record<string, string> = { Male: "blue", Female: "magenta", Other: "purple" };
 
 export const RegistrationManagement: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const isDoctor = user?.role === "doctor";
+  const canOpenDetail = user?.role === "admin" || isDoctor;
+
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchText, setSearchText] = useState("");
-  const [dateRange, setDateRange] = useState<[dayjs.Dayjs, dayjs.Dayjs] | null>(
-    null
+  const [dateRange, setDateRange] = useState<Range>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const fetchRegistrations = useCallback(
+    async (search: string, dates: Range, p: number, size: number) => {
+      if (!user) return;
+      try {
+        setLoading(true);
+        const params = {
+          page: p,
+          limit: size,
+          search: search || undefined,
+          ...(dates && {
+            startDate: dates[0].startOf("day").toISOString(),
+            endDate: dates[1].startOf("day").toISOString(),
+          }),
+        };
+        const response = isDoctor
+          ? await registrationService.getRegistrationsByDoctor(user.id, params)
+          : await registrationService.getRegistrations(params);
+        setRegistrations(response.registrations);
+        setTotal(response.pagination?.total ?? response.registrations.length);
+      } catch {
+        message.error("Failed to fetch registrations");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [user, isDoctor]
   );
 
-  const debounceRef = useRef<any | null>(null);
-
-  // Function to format age from days to years, months, and days
-  const formatAge = (ageInDays: number): string => {
-    const years = Math.floor(ageInDays / 365);
-    const remainingDays = ageInDays % 365;
-    const months = Math.floor(remainingDays / 30);
-    const days = remainingDays % 30;
-
-    if (years === 0) {
-      if (months === 0) {
-        if (days === 0) {
-          return "< 1 day";
-        } else if (days === 1) {
-          return "1 day";
-        } else {
-          return `${days} days`;
-        }
-      } else if (months === 1) {
-        return days === 0 ? "1 month" : `1m ${days}d`;
-      } else {
-        return days === 0 ? `${months} months` : `${months}m ${days}d`;
-      }
-    } else if (months === 0) {
-      return days === 0 ? `${years} years` : `${years}y ${days}d`;
-    } else {
-      const parts = [`${years}y`];
-      if (months > 0) parts.push(`${months}m`);
-      if (days > 0) parts.push(`${days}d`);
-      return parts.join(' ');
-    }
-  };
-
-  const fetchRegistrations = async (
-    search = "",
-    dates?: [dayjs.Dayjs, dayjs.Dayjs]
-  ) => {
-    try {
-      setLoading(true);
-      let response;
-      const obj = {
-        search,
-        ...(dates &&
-          dates?.length > 0 && {
-            startDate: dates?.[0].toString() ?? "",
-            endDate: dates?.[1].toString() ?? "",
-          }),
-      };
-
-      if (user?.role === "doctor") {
-        response = await registrationService.getRegistrationsByDoctor(
-          user.id,
-          obj
-        );
-      } else {
-        response = await registrationService.getRegistrations(obj);
-      }
-
-      setRegistrations(response.registrations);
-    } catch (error: any) {
-      message.error("Failed to fetch registrations");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user) fetchRegistrations();
-  }, [user]);
+    fetchRegistrations("", null, 1, pageSize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchRegistrations]);
 
   const handleSearch = (value: string) => {
     setSearchText(value);
-
     if (debounceRef.current) clearTimeout(debounceRef.current);
-
     debounceRef.current = setTimeout(() => {
-      fetchRegistrations(value, dateRange ?? undefined);
-    }, 500);
+      setPage(1);
+      fetchRegistrations(value, dateRange, 1, pageSize);
+    }, 400);
   };
 
   const handleDateChange = (dates: any) => {
-    setDateRange(dates);
-    fetchRegistrations(searchText, dates ?? undefined);
+    const r = (dates as Range) ?? null;
+    setDateRange(r);
+    setPage(1);
+    fetchRegistrations(searchText, r, 1, pageSize);
   };
+
+  const handleTableChange = (p: TablePaginationConfig) => {
+    const nextPage = p.current ?? 1;
+    const nextSize = p.pageSize ?? pageSize;
+    setPage(nextPage);
+    setPageSize(nextSize);
+    fetchRegistrations(searchText, dateRange, nextPage, nextSize);
+  };
+
+  const clearFilters = () => {
+    setSearchText("");
+    setDateRange(null);
+    setPage(1);
+    fetchRegistrations("", null, 1, pageSize);
+  };
+
+  const hasFilters = !!searchText || !!dateRange;
 
   const columns = [
     {
-      title: "Name",
-      dataIndex: "name",
+      title: "Patient",
       key: "name",
-      render: (text: string) => (
-        <Space>
-          <UserOutlined />
-          <Text strong>{text}</Text>
-        </Space>
+      render: (_: any, r: Registration) => (
+        <div className="flex items-center gap-3">
+          <PersonAvatar name={r.name} size={38} />
+          <div className="min-w-0">
+            <div className="truncate font-semibold text-slate-900">{r.name}</div>
+            <div className="truncate text-xs text-slate-500">
+              {r.contactNumber ? (
+                <>
+                  <PhoneOutlined /> +{r.contactNumber.replace(/^\+/, "")}
+                </>
+              ) : (
+                r.email || "No contact info"
+              )}
+            </div>
+          </div>
+        </div>
       ),
     },
     {
-      title: "Age",
-      dataIndex: "age",
+      title: "Age / Sex",
       key: "age",
-      render: (_: number, record: Registration) => (
-        <Tag color="blue">
-          {formatAge(
-            record.dob ? dayjs().diff(dayjs(record.dob), "day") : record.age
-          )}
-        </Tag>
+      width: 140,
+      render: (_: any, r: Registration) => (
+        <div className="flex items-center gap-2">
+          <span className="font-medium text-slate-700">{formatAge(ageInDays(r))}</span>
+          <Tag color={sexTone[r.sex] ?? "default"} className="!m-0 !rounded-full">
+            {r.sex}
+          </Tag>
+        </div>
       ),
     },
+    ...(!isDoctor
+      ? [
+          {
+            title: "Doctor",
+            dataIndex: "doctorId",
+            key: "doctorId",
+            render: (doctor: any) =>
+              doctor?.username ? (
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-teal-500" />
+                  <span className="text-slate-700">Dr. {doctor.username}</span>
+                </div>
+              ) : (
+                <Tag>Unassigned</Tag>
+              ),
+          },
+        ]
+      : []),
     {
-      title: "Doctor",
-      dataIndex: "doctorId",
-      key: "doctorId",
-      render: (doctor: any) => (
-        <Space>
-          <UserOutlined className="text-green-500" />
-          <Text>{doctor?.username || "Not assigned"}</Text>
-        </Space>
-      ),
-    },
-    {
-      title: "Symptoms",
+      title: "Symptoms / concern",
       dataIndex: "symptoms",
       key: "symptoms",
+      ellipsis: { showTitle: false },
       render: (symptoms: string) => (
-        <Text type="secondary">{symptoms || "No symptoms provided"}</Text>
+        <Tooltip title={symptoms} placement="topLeft">
+          <span className="text-slate-600">{symptoms || "—"}</span>
+        </Tooltip>
       ),
     },
     {
-      title: "Registration Date",
+      title: "Registered",
       dataIndex: "createdAt",
       key: "createdAt",
+      width: 150,
       render: (date: string) => (
-        <Space direction="vertical" size={0}>
-          <Text>{dayjs(date).format("MMM DD, YYYY")}</Text>
-          <Text type="secondary" className="text-xs">
-            {dayjs(date).format("h:mm A")}
-          </Text>
-        </Space>
+        <div className="leading-tight">
+          <div className="text-slate-800">{dayjs(date).format("D MMM YYYY")}</div>
+          <div className="text-xs text-slate-500">{dayjs(date).format("h:mm A")}</div>
+        </div>
       ),
     },
     {
-      title: "Actions",
+      title: "",
       key: "actions",
-      render: (_: any, record: Registration) => (
-        <Button
-          icon={<EyeOutlined />}
-          size="small"
-          onClick={() => navigate(`/registration-detail/${record._id}`)}
-        >
-          View
-        </Button>
-      ),
+      width: 110,
+      align: "right" as const,
+      render: (_: any, r: Registration) =>
+        canOpenDetail ? (
+          <Button
+            size="small"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/registration-detail/${r._id}`);
+            }}
+          >
+            Open <ArrowRightOutlined />
+          </Button>
+        ) : (
+          <Tooltip title="Only admins and doctors can open full medical records">
+            <LockOutlined className="text-slate-300" />
+          </Tooltip>
+        ),
     },
   ];
 
   return (
-    <div className="space-y-8">
-      <div className="flex justify-between items-center">
-        <div>
-          <Title level={2} className="mb-2 text-gray-800">
-            {user?.role === "doctor"
-              ? "My Patient Registrations"
-              : "Registration Management"}
-          </Title>
-          <Text type="secondary">
-            {user?.role === "doctor"
-              ? "View your patient registrations"
-              : "View and manage patient registrations"}
-          </Text>
-        </div>
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={() => fetchRegistrations(searchText, dateRange ?? undefined)}
-          loading={loading}
-        >
-          Refresh
-        </Button>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow="Patients"
+        title={isDoctor ? "My patients" : "Patient registrations"}
+        subtitle={
+          isDoctor
+            ? "Patients who registered for a session with you."
+            : "Everyone who has checked in through an intake session."
+        }
+        actions={
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => fetchRegistrations(searchText, dateRange, page, pageSize)}
+            loading={loading}
+          >
+            Refresh
+          </Button>
+        }
+      />
 
-      <Card>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+      <div className="surface overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center">
           <Input
-            placeholder="Search by name or symptoms..."
-            prefix={<SearchOutlined />}
+            allowClear
+            size="large"
+            placeholder="Search by patient name or symptoms…"
+            prefix={<SearchOutlined className="!text-slate-400" />}
             value={searchText}
             onChange={(e) => handleSearch(e.target.value)}
+            className="md:max-w-md"
           />
-          <RangePicker onChange={handleDateChange} />
+          <RangePicker
+            size="large"
+            value={dateRange as any}
+            onChange={handleDateChange}
+            presets={[
+              { label: "Today", value: [dayjs(), dayjs()] },
+              { label: "Last 7 days", value: [dayjs().subtract(6, "day"), dayjs()] },
+              { label: "Last 30 days", value: [dayjs().subtract(29, "day"), dayjs()] },
+              { label: "This month", value: [dayjs().startOf("month"), dayjs()] },
+            ]}
+            disabledDate={(d) => d.isAfter(dayjs(), "day")}
+          />
+          <div className="flex items-center gap-3 md:ml-auto">
+            {hasFilters && (
+              <Button type="link" onClick={clearFilters} className="!px-0">
+                Clear filters
+              </Button>
+            )}
+            <span className="whitespace-nowrap text-[13px] text-slate-500">
+              <span className="font-semibold text-slate-800">{total}</span>{" "}
+              {total === 1 ? "patient" : "patients"}
+            </span>
+          </div>
         </div>
 
         <Table
@@ -231,13 +265,37 @@ export const RegistrationManagement: React.FC = () => {
           dataSource={registrations}
           rowKey="_id"
           loading={loading}
+          scroll={{ x: 860 }}
+          onChange={handleTableChange}
+          rowClassName={() => (canOpenDetail ? "clickable-row" : "")}
+          onRow={(r) => ({
+            onClick: () => canOpenDetail && navigate(`/registration-detail/${r._id}`),
+          })}
+          locale={{
+            emptyText: (
+              <EmptyState
+                icon={<InboxOutlined />}
+                title={hasFilters ? "No patients match your filters" : "No registrations yet"}
+                description={
+                  hasFilters
+                    ? "Try a different name or widen the date range."
+                    : "Patients appear here once they scan the QR code and submit the form."
+                }
+                action={hasFilters && <Button onClick={clearFilters}>Clear filters</Button>}
+              />
+            ),
+          }}
           pagination={{
-            pageSize: 10,
-            showQuickJumper: true,
-            showTotal: (total) => `${total} registrations`,
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            pageSizeOptions: [10, 20, 50, 100],
+            showTotal: (t, range) => `${range[0]}–${range[1]} of ${t}`,
+            className: "!px-4",
           }}
         />
-      </Card>
+      </div>
     </div>
   );
 };

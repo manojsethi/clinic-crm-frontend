@@ -1,198 +1,238 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { Table, Tag, Button, Popconfirm, Tooltip, Segmented, message } from "antd";
+import type { TablePaginationConfig } from "antd";
 import {
-  Table,
-  Card,
-  Typography,
-  Tag,
-  Space,
-  Button,
-  message,
-  Popconfirm,
-  Tooltip,
-} from "antd";
-import {
-  UserOutlined,
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
   ReloadOutlined,
+  TeamOutlined,
 } from "@ant-design/icons";
-import { adminService } from "../services/api";
+import dayjs from "dayjs";
 import useApp from "antd/es/app/useApp";
+import { adminService } from "../services/api";
 import AddUserModal from "../components/userManagement/AddUser.modal";
 import UpdateUserModal from "../components/userManagement/UpdateUser.modal";
 import { User } from "../types";
+import { PageHeader, PersonAvatar, EmptyState } from "../components/ui";
+import { roleMeta } from "../utils/format";
 
-const { Title, Text } = Typography;
+type RoleFilter = "all" | "admin" | "doctor" | "staff";
 
 export const UserManagement: React.FC = () => {
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<(User & { createdAt?: string })[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAddUser, setIsAddUser] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
   const { notification } = useApp();
 
-  const fetchUsers = async () => {
-    try {
-      setLoading(true);
-      const data: any = await adminService.getUsers();
-      setUsers(data.users);
-    } catch (error: any) {
-      message.error("Failed to fetch users");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const fetchUsers = useCallback(
+    async (p = page, size = pageSize, role = roleFilter) => {
+      try {
+        setLoading(true);
+        const data: any = await adminService.getUsers({
+          page: p,
+          limit: size,
+          role: role === "all" ? undefined : role,
+        });
+        setUsers(data.users);
+        setTotal(data.pagination?.total ?? data.users.length);
+      } catch {
+        message.error("Failed to fetch users");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [page, pageSize, roleFilter]
+  );
 
   useEffect(() => {
-    fetchUsers();
+    fetchUsers(1, pageSize, "all");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleDeleteUser = async (id: string, userRole?: string) => {
     try {
       const response = await adminService.deleteUser(id);
-      notification.success({ 
-        message: response.msg || (userRole === 'doctor' 
-          ? "Doctor and all related data deleted successfully" 
-          : "User deleted successfully")
+      notification.success({
+        message:
+          response.msg ||
+          (userRole === "doctor"
+            ? "Doctor and all related data deleted"
+            : "User deleted"),
       });
       fetchUsers();
     } catch (error: any) {
-      notification.error({ 
-        message: error.response?.data?.msg || "Failed to delete user" 
-      });
+      notification.error({ message: error.response?.data?.msg || "Failed to delete user" });
     }
   };
 
   const columns = [
     {
-      title: "Username",
+      title: "Member",
       dataIndex: "username",
       key: "username",
-      render: (text: string) => (
-        <Space>
-          <UserOutlined />
-          <Text strong>{text}</Text>
-        </Space>
+      render: (text: string, record: User) => (
+        <div className="flex items-center gap-3">
+          <PersonAvatar name={text} size={38} />
+          <div>
+            <div className="font-semibold text-slate-900">
+              {record.role === "doctor" ? "Dr. " : ""}
+              {text}
+            </div>
+            <div className="text-xs text-slate-500">@{text}</div>
+          </div>
+        </div>
       ),
     },
     {
       title: "Role",
       dataIndex: "role",
       key: "role",
+      width: 280,
       render: (role: string) => (
-        <Tag color={role === "admin" ? "red" : "blue"}>
-          {role.toUpperCase()}
-        </Tag>
+        <div>
+          <Tag color={roleMeta[role]?.color} className="!rounded-full !px-3">
+            {roleMeta[role]?.label ?? role}
+          </Tag>
+          <div className="mt-1 hidden text-xs text-slate-500 xl:block">
+            {roleMeta[role]?.description}
+          </div>
+        </div>
       ),
     },
     {
-      title: "Created",
+      title: "Added",
       dataIndex: "createdAt",
       key: "createdAt",
-      render: (date: string) => new Date(date).toLocaleDateString(),
+      width: 140,
+      render: (date: string) => (
+        <span className="text-slate-600">{date ? dayjs(date).format("D MMM YYYY") : "—"}</span>
+      ),
     },
     {
-      title: "Actions",
+      title: "",
       key: "actions",
+      width: 110,
+      align: "right" as const,
       render: (_: any, record: User) => (
-        <Space>
-          <Tooltip title="Edit User">
-            <Button
-              icon={<EditOutlined />}
-              size="small"
-              onClick={() => setEditingUser(record)}
-            />
+        <div className="flex justify-end gap-1">
+          <Tooltip title="Edit">
+            <Button type="text" icon={<EditOutlined />} onClick={() => setEditingUser(record)} />
           </Tooltip>
           <Popconfirm
-            title={
-              record.role === 'doctor' 
-                ? "Delete Doctor and All Related Data"
-                : "Are you sure you want to delete this user?"
-            }
+            placement="left"
+            title={record.role === "doctor" ? "Delete doctor and all related data?" : "Delete this user?"}
             description={
-              record.role === 'doctor' 
-                ? <p>This will permanently delete the doctor and ALL their related data!</p>
-                : "This action cannot be undone!"
+              record.role === "doctor"
+                ? "Their patient registrations and device sessions will be removed permanently."
+                : "This action cannot be undone."
             }
             onConfirm={() => handleDeleteUser(record._id, record.role)}
-            okText="Yes, Delete"
+            okText="Delete"
             cancelText="Cancel"
             okButtonProps={{ danger: true }}
           >
-            <Tooltip title="Delete User">
-              <Button icon={<DeleteOutlined />} size="small" danger />
-            </Tooltip>
+            <Button type="text" danger icon={<DeleteOutlined />} aria-label="Delete" />
           </Popconfirm>
-        </Space>
+        </div>
       ),
     },
   ];
 
   return (
-    <div className="space-y-8">
-      <div className="flex justify-between items-center">
-        <div>
-          <Title level={2} className="mb-2 text-gray-800">
-            User Management
-          </Title>
-          <Text type="secondary" className="text-gray-600">
-            Manage staff and admin accounts
-          </Text>
-        </div>
-        <Space>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={fetchUsers}
-            loading={loading}
-            className="border-gray-300 text-gray-700 hover:border-blue-500 hover:text-blue-500"
-          >
-            Refresh
-          </Button>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => setIsAddUser(true)}
-            className="bg-gradient-to-r from-blue-500 to-purple-600 border-0 hover:from-blue-600 hover:to-purple-700"
-          >
-            Add User
-          </Button>
-        </Space>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow="Administration"
+        title="Staff & doctors"
+        subtitle="Create accounts and control what each person can access."
+        actions={
+          <>
+            <Button icon={<ReloadOutlined />} onClick={() => fetchUsers()} loading={loading}>
+              Refresh
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsAddUser(true)}>
+              Add member
+            </Button>
+          </>
+        }
+      />
 
-      <Card>
+      <div className="surface overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <Segmented<RoleFilter>
+            value={roleFilter}
+            onChange={(v) => {
+              setRoleFilter(v);
+              setPage(1);
+              fetchUsers(1, pageSize, v);
+            }}
+            options={[
+              { label: "All", value: "all" },
+              { label: "Doctors", value: "doctor" },
+              { label: "Staff", value: "staff" },
+              { label: "Admins", value: "admin" },
+            ]}
+          />
+          <span className="text-[13px] text-slate-500">
+            <span className="font-semibold text-slate-800">{total}</span> members
+          </span>
+        </div>
         <Table
           columns={columns}
           dataSource={users}
-          rowKey="id"
+          rowKey="_id"
           loading={loading}
+          scroll={{ x: 640 }}
+          onChange={(p: TablePaginationConfig) => {
+            const np = p.current ?? 1;
+            const ns = p.pageSize ?? pageSize;
+            setPage(np);
+            setPageSize(ns);
+            fetchUsers(np, ns);
+          }}
+          locale={{
+            emptyText: (
+              <EmptyState
+                icon={<TeamOutlined />}
+                title="No members here yet"
+                description="Add doctors and front-desk staff so they can sign in."
+                action={
+                  <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsAddUser(true)}>
+                    Add member
+                  </Button>
+                }
+              />
+            ),
+          }}
           pagination={{
-            pageSize: 10,
+            current: page,
+            pageSize,
+            total,
             showSizeChanger: true,
-            showQuickJumper: true,
-            showTotal: (total, range) =>
-              `${range[0]}-${range[1]} of ${total} users`,
+            showTotal: (t, range) => `${range[0]}–${range[1]} of ${t}`,
+            className: "!px-4",
           }}
         />
-      </Card>
+      </div>
+
       {isAddUser && (
         <AddUserModal
           isModalVisible={isAddUser}
-          handleOnCloseModal={() => {
-            setIsAddUser(false);
-          }}
-          refetch={fetchUsers}
+          handleOnCloseModal={() => setIsAddUser(false)}
+          refetch={() => fetchUsers()}
         />
       )}
-
       {editingUser && (
         <UpdateUserModal
           initialValues={editingUser}
           isModalVisible={!!editingUser}
-          handleOnCloseModal={() => {
-            setEditingUser(null);
-          }}
-          refetch={fetchUsers}
+          handleOnCloseModal={() => setEditingUser(null)}
+          refetch={() => fetchUsers()}
         />
       )}
     </div>

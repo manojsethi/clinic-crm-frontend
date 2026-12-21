@@ -29,8 +29,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   }, []);
 
   const login = async (credentials: LoginRequest) => {
+    // Note: don't toggle `isLoading` here — it is only for the initial session
+    // restore. Toggling it makes ProtectedRoute unmount the login form, which
+    // wiped the typed credentials and the error message on a failed login.
     try {
-      setIsLoading(true);
       const response = await authService.login(credentials);
       setUserState(response.user);
       setUser(response.user);
@@ -38,8 +40,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     } catch (error) {
       console.error("Login failed:", error);
       throw error;
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -64,6 +64,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
   if (context === undefined) {

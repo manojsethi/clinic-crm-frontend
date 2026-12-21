@@ -36,19 +36,26 @@ const UpdateUserModal = ({
   };
   return (
     <Modal
-      title={"Update User"}
+      title={
+        <div>
+          <div className="text-[17px] font-semibold">Edit team member</div>
+          <div className="text-[13px] font-normal text-slate-500">Change their username or role.</div>
+        </div>
+      }
       open={isModalVisible}
       onCancel={() => {
         handleOnCloseModal();
       }}
       footer={null}
-      width={500}
+      width={520}
+      destroyOnHidden
+      centered
     >
       <UserManagementForm
         hidePassword
         loading={isSubmitting}
         initialValues={initialValues}
-        buttonTitle="Update"
+        buttonTitle="Save changes"
         handleOnCancel={handleOnCloseModal}
         handleOnSubmit={handleUpdateUser}
       />

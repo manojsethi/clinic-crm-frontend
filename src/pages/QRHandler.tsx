@@ -1,15 +1,22 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { Spin, Result, Button, Typography, Card, Tag, message, Image } from 'antd';
-import { LinkOutlined, FileOutlined, PictureOutlined, HomeOutlined, DownloadOutlined } from '@ant-design/icons';
+import { useParams } from 'react-router-dom';
+import { Spin, Button, Tag, message, Image } from 'antd';
+import {
+  LinkOutlined,
+  PictureOutlined,
+  DownloadOutlined,
+  FileTextOutlined,
+  FileExclamationOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { PublicShell, CenterCard } from '../components/ui';
+import { formatBytes } from '../utils/format';
 import { fileManagerService } from '../services/api';
 import type { FileItem } from '../types';
 
-const { Title, Text } = Typography;
 
 export const QRHandler: React.FC = () => {
   const { fileId } = useParams<{ fileId: string }>();
-  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [file, setFile] = useState<FileItem | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,226 +111,121 @@ export const QRHandler: React.FC = () => {
     }
   };
 
-  const handleGoHome = () => {
-    navigate('/');
-  };
-
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <Spin size="large" />
-          <div className="mt-4">
-            <Text>Loading file information...</Text>
-          </div>
-        </div>
-      </div>
+      <PublicShell>
+        <CenterCard icon={<Spin />} title="Opening file…" description="Fetching the shared document." />
+      </PublicShell>
     );
   }
 
-  // Show redirecting message for URL files (only if we have a valid URL)
-  if (file?.type === 'url' && file?.url && file.url.trim() !== '') {
+  // URL files open in a new tab straight away
+  if (file?.type === "url" && file?.url && file.url.trim() !== "") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="text-6xl mb-4">
-            <LinkOutlined className="text-green-500" />
-          </div>
-          <Title level={2} className="mb-2">
-            Redirecting...
-          </Title>
-          <Text type="secondary" className="text-lg">
-            Opening {file.name} in a new tab
-          </Text>
-          <div className="mt-4">
-            <Button type="primary" onClick={handleGoHome}>
-              Go to Home
-            </Button>
-          </div>
-        </div>
-      </div>
+      <PublicShell>
+        <CenterCard
+          icon={<LinkOutlined />}
+          title="Opening link…"
+          description={<>We've opened <b>{file.name}</b> in a new tab.</>}
+        >
+          <Button type="primary" size="large" block icon={<LinkOutlined />} onClick={handleOpenUrl}>
+            Didn't open? Tap here
+          </Button>
+        </CenterCard>
+      </PublicShell>
     );
   }
 
-  if (error) {
+  if (error || !file) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <Result
-          status="error"
-          title="File Not Found"
-          subTitle={error}
-          extra={[
-            <Button type="primary" key="home" icon={<HomeOutlined />} onClick={handleGoHome}>
-              Go to Home
-            </Button>,
-          ]}
+      <PublicShell>
+        <CenterCard
+          icon={<FileExclamationOutlined />}
+          tone="rose"
+          title="File not available"
+          description={error || "The requested file could not be found. It may have been removed."}
         />
-      </div>
+      </PublicShell>
     );
   }
 
-  if (!file) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <Result
-          status="404"
-          title="File Not Found"
-          subTitle="The requested file could not be found."
-          extra={[
-            <Button type="primary" key="home" icon={<HomeOutlined />} onClick={handleGoHome}>
-              Go to Home
-            </Button>,
-          ]}
-        />
-      </div>
-    );
-  }
+  const typeMeta = {
+    image: { icon: <PictureOutlined />, label: "Image", tone: "bg-blue-50 text-blue-700 ring-blue-100" },
+    url: { icon: <LinkOutlined />, label: "Link", tone: "bg-teal-50 text-teal-700 ring-teal-100" },
+    file: { icon: <FileTextOutlined />, label: "Document", tone: "bg-amber-50 text-amber-700 ring-amber-100" },
+  }[file.type];
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-2xl mx-auto px-4">
-        <Card className="shadow-lg">
-          <div className="text-center">
-            <div className="mb-6">
-              {/* Show image if it's an image file */}
-              {file.type === 'image' && imageUrl ? (
-                <div className="mb-4">
-                  <Image
-                    src={imageUrl}
-                    alt={file.name}
-                    className="max-w-full h-auto rounded-lg shadow-lg"
-                    style={{ maxHeight: '400px' }}
-                    preview={{
-                      mask: 'Click to preview',
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="text-6xl mb-4">
-                  {file.type === 'image' ? (
-                    <PictureOutlined className="text-blue-500" />
-                  ) : file.type === 'url' ? (
-                    <LinkOutlined className="text-green-500" />
-                  ) : (
-                    <FileOutlined className="text-orange-500" />
-                  )}
-                </div>
-              )}
-              
-              <Title level={2} className="mb-2">
-                {file.name}
-              </Title>
-              <Text type="secondary" className="text-lg">
-                {file.description || 'No description available'}
-              </Text>
-              {file.type === 'url' && (
-                <div className="mt-2">
-                  <Text type="success" className="text-sm">
-                    🔗 This file contains a URL and will redirect automatically
-                  </Text>
-                </div>
-              )}
-              {file.type === 'image' && (
-                <div className="mt-2">
-                  <Text type="success" className="text-sm">
-                    🖼️ Image preview loaded - click to view full size
-                  </Text>
-                </div>
-              )}
+    <PublicShell>
+      <div className="mx-auto max-w-2xl px-4 py-10 animate-fade-up">
+        <div className="surface overflow-hidden">
+          {file.type === "image" && imageUrl ? (
+            <div className="flex justify-center bg-slate-50 p-4">
+              <Image
+                src={imageUrl}
+                alt={file.name}
+                className="rounded-xl"
+                style={{ maxHeight: 420, objectFit: "contain" }}
+                preview={{ mask: "Tap to enlarge" }}
+              />
             </div>
-
-            <div className="mb-6">
-              <Tag 
-                color={file.type === 'url' ? 'green' : file.type === 'image' ? 'blue' : 'orange'}
-                className="text-lg px-4 py-2"
-              >
-                {file.type.toUpperCase()}
-              </Tag>
+          ) : (
+            <div className="flex justify-center bg-gradient-to-br from-slate-50 to-teal-50/60 py-12">
+              <div className={`flex h-20 w-20 items-center justify-center rounded-3xl text-4xl ring-1 ${typeMeta.tone}`}>
+                {typeMeta.icon}
+              </div>
             </div>
+          )}
 
-            {file.type === 'url' && file.url && (
-              <div className="mb-6">
-                <Card className="bg-green-50 border-green-200">
-                  <div className="text-left">
-                    <Text strong className="text-lg">URL:</Text>
-                    <div className="mt-2">
-                      <Text code className="break-all text-sm">
-                        {file.url}
-                      </Text>
-                    </div>
-                    <div className="mt-4">
-                      <Button 
-                        type="primary" 
-                        size="large" 
-                        icon={<LinkOutlined />}
-                        onClick={handleOpenUrl}
-                        className="w-full"
-                      >
-                        Open URL in New Tab
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
+          <div className="p-6 sm:p-8">
+            <div className="flex items-center gap-2">
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${typeMeta.tone}`}>
+                {typeMeta.icon} {typeMeta.label}
+              </span>
+              <span className="text-xs text-slate-400">
+                Shared {dayjs(file.createdAt).format("D MMM YYYY")}
+                {file.size ? ` · ${formatBytes(file.size)}` : ""}
+              </span>
+            </div>
+            <h1 className="m-0 mt-3 break-words text-[24px] font-bold tracking-tight text-slate-900">
+              {file.name}
+            </h1>
+            {file.description && (
+              <p className="m-0 mt-2 text-[15px] leading-relaxed text-slate-600">{file.description}</p>
+            )}
+
+            {file.tags && file.tags.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {file.tags.map((tag) => (
+                  <Tag key={tag} className="!m-0 !rounded-full">
+                    {tag}
+                  </Tag>
+                ))}
               </div>
             )}
 
-            <div className="text-left mb-6">
-              <Title level={4}>File Details</Title>
-              <div className="space-y-2">
-                {file.size && (
-                  <div>
-                    <Text strong>Size:</Text>{" "}
-                    <Text>{(file.size / 1024 / 1024).toFixed(2)} MB</Text>
-                  </div>
-                )}
-                <div>
-                  <Text strong>Created:</Text>{" "}
-                  <Text>{new Date(file.createdAt).toLocaleString()}</Text>
-                </div>
-                {file.tags && file.tags.length > 0 && (
-                  <div>
-                    <Text strong>Tags:</Text>
-                    <div className="mt-1">
-                      {file.tags.map((tag) => (
-                        <Tag key={tag}>{tag}</Tag>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex gap-4 justify-center flex-wrap">
-              <Button 
-                type="default" 
-                icon={<HomeOutlined />} 
-                onClick={handleGoHome}
-              >
-                Go to Home
-              </Button>
-              {file.type === 'url' && (
-                <Button 
-                  type="primary" 
-                  icon={<LinkOutlined />} 
-                  onClick={handleOpenUrl}
-                >
-                  Open URL
+            <div className="mt-7">
+              {file.type === "url" ? (
+                <Button type="primary" size="large" block icon={<LinkOutlined />} onClick={handleOpenUrl}>
+                  Open link
                 </Button>
-              )}
-              {(file.type === 'file' || file.type === 'image') && (
-                <Button 
-                  type="primary" 
-                  icon={<DownloadOutlined />} 
+              ) : (
+                <Button
+                  type="primary"
+                  size="large"
+                  block
+                  icon={<DownloadOutlined />}
                   onClick={handleDownload}
                   loading={downloading}
+                  className="!h-12"
                 >
-                  Download File
+                  Download {file.type === "image" ? "image" : "file"}
                 </Button>
               )}
             </div>
           </div>
-        </Card>
+        </div>
       </div>
-    </div>
+    </PublicShell>
   );
 };

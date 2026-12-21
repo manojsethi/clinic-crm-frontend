@@ -54,8 +54,11 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
     const status = error.response?.status;
+    // A failed login/refresh is a real answer, not an expired session:
+    // let it reach the caller instead of reloading the page.
+    const isAuthCall = /\/auth\/(login|refresh)/.test(originalRequest?.url ?? "");
     const shouldRetry =
-      (status === 401 || status === 403) && !originalRequest._retry;
+      (status === 401 || status === 403) && !originalRequest._retry && !isAuthCall;
 
     if (shouldRetry) {
       originalRequest._retry = true;
@@ -236,8 +239,22 @@ export const registrationService = {
   },
 };
 
+export interface DashboardStats {
+  totalRegistrations: number;
+  todayRegistrations: number;
+  weekRegistrations: number;
+  totalTokens: number;
+  validTokens: number;
+  consumedTokens: number;
+}
+
 export const adminService = {
-  getUsers: async (params?: { role?: string }): Promise<any> => {
+  getStats: async (): Promise<DashboardStats> => {
+    const response: AxiosResponse<DashboardStats> = await api.get("/admin/stats");
+    return response.data;
+  },
+
+  getUsers: async (params?: { role?: string; page?: number; limit?: number }): Promise<any> => {
     const response: AxiosResponse<any> = await api.get("/admin/users", {
       params,
     });
