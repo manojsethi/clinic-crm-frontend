@@ -12,7 +12,11 @@ export { AnimatedNumber };
 export const BrandMark: React.FC<{ size?: number; className?: string }> = ({
   size = 36,
   className = "",
-}) => (
+}) => {
+  // Unique gradient id per instance: a shared id breaks when the first
+  // instance in the DOM is hidden (e.g. desktop-only brand panel on mobile).
+  const gradId = `brand-g-${React.useId().replace(/:/g, "")}`;
+  return (
   <svg
     width={size}
     height={size}
@@ -21,15 +25,16 @@ export const BrandMark: React.FC<{ size?: number; className?: string }> = ({
     aria-hidden
   >
     <defs>
-      <linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1">
+      <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stopColor="#2dd4bf" />
         <stop offset="1" stopColor="#0f766e" />
       </linearGradient>
     </defs>
-    <rect width="32" height="32" rx="9" fill="url(#brand-g)" />
+    <rect width="32" height="32" rx="9" fill={`url(#${gradId})`} />
     <path d="M13.5 8h5v5.5H24v5h-5.5V24h-5v-5.5H8v-5h5.5z" fill="#fff" />
   </svg>
-);
+  );
+};
 
 export const Brand: React.FC<{
   dark?: boolean;

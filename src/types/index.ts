@@ -190,7 +190,7 @@ export interface FileItem {
   tags?: string[];
   createdAt: string;
   updatedAt: string;
-  createdBy: string;
+  createdBy: string | { _id: string; username: string; role?: string };
   isActive: boolean;
 }
 

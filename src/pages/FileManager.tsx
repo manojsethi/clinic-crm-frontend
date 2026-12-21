@@ -39,6 +39,7 @@ import dayjs from "dayjs";
 import type { FileItem } from "../types";
 import { fileManagerService } from "../services/api";
 import useApp from "antd/es/app/useApp";
+import { useAuth } from "../context/AuthContext";
 import { PageHeader, EmptyState } from "../components/ui";
 import { formatBytes } from "../utils/format";
 
@@ -69,6 +70,9 @@ const typeMeta: Record<UploadType, { icon: React.ReactNode; label: string; hint:
     tone: "bg-teal-50 text-teal-700 ring-teal-100",
   },
 };
+
+const creatorOf = (f: FileItem) =>
+  typeof f.createdBy === "object" && f.createdBy ? f.createdBy : { _id: String(f.createdBy ?? ""), username: "", role: undefined };
 
 const qrUrlFor = (file: FileItem) => `${window.location.origin}/qr/${file._id}`;
 
@@ -128,6 +132,15 @@ const FileManager: React.FC = () => {
   const [uploadedFile, setUploadedFile] = useState<FileItem | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const { notification } = useApp();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [scope, setScope] = useState<"all" | "mine" | "clinic">("all");
+  const isMine = (f: FileItem) => creatorOf(f)._id === user?.id;
+  const isClinic = (f: FileItem) => creatorOf(f).role === "admin";
+  const canDelete = (f: FileItem) => isAdmin || isMine(f);
+  const visibleFiles = files.filter((f) =>
+    scope === "all" ? true : scope === "mine" ? isMine(f) : isClinic(f)
+  );
 
   const loadFiles = async () => {
     try {
@@ -296,6 +309,21 @@ const FileManager: React.FC = () => {
       ),
     },
     {
+      title: "Added by",
+      key: "createdBy",
+      width: 160,
+      render: (_: any, f: FileItem) =>
+        isMine(f) ? (
+          <span className="font-medium text-slate-700">You</span>
+        ) : isClinic(f) ? (
+          <Tooltip title="Uploaded by an admin — shared with all doctors">
+            <Tag color="purple" className="!rounded-full">Clinic-wide</Tag>
+          </Tooltip>
+        ) : (
+          <span className="text-slate-600">Dr. {creatorOf(f).username || "—"}</span>
+        ),
+    },
+    {
       title: "Size",
       dataIndex: "size",
       key: "size",
@@ -335,6 +363,7 @@ const FileManager: React.FC = () => {
               <Button type="text" icon={<DownloadOutlined />} onClick={() => handleDownloadFile(record)} />
             </Tooltip>
           )}
+          {canDelete(record) && (
           <Popconfirm
             placement="left"
             title="Delete this file?"
@@ -346,6 +375,7 @@ const FileManager: React.FC = () => {
           >
             <Button type="text" danger icon={<DeleteOutlined />} aria-label="Delete" />
           </Popconfirm>
+          )}
         </div>
       ),
     },
@@ -542,21 +572,30 @@ const FileManager: React.FC = () => {
             { label: "Links", value: "url" },
           ]}
         />
+        <Segmented
+          value={scope}
+          onChange={(v) => setScope(v as "all" | "mine" | "clinic")}
+          options={[
+            { label: "Everyone's", value: "all" },
+            { label: "Mine", value: "mine" },
+            { label: "Clinic-wide", value: "clinic" },
+          ]}
+        />
         <span className="text-[13px] text-slate-500 md:ml-auto">
-          <span className="font-semibold text-slate-800">{files.length}</span> items
+          <span className="font-semibold text-slate-800">{visibleFiles.length}</span> items
         </span>
       </div>
       <Table
         columns={columns}
-        dataSource={files}
+        dataSource={visibleFiles}
         rowKey="_id"
         loading={loading}
-        scroll={{ x: 760 }}
+        scroll={{ x: 900 }}
         locale={{
           emptyText: (
             <EmptyState
               icon={<FolderOpenOutlined />}
-              title={searchText || filterType !== "all" ? "No matching files" : "No files yet"}
+              title={searchText || filterType !== "all" || scope !== "all" ? "No matching files" : "No files yet"}
               description="Upload a document, image or link to generate a QR code patients can scan."
               action={
                 <Button type="primary" icon={<PlusOutlined />} onClick={() => setActiveTab("upload")}>
@@ -595,6 +634,15 @@ const FileManager: React.FC = () => {
           </Button>
         }
       />
+
+      <div className="mb-5 flex items-start gap-3 rounded-2xl bg-violet-50/70 p-4 text-[13.5px] leading-relaxed text-slate-700 ring-1 ring-violet-100">
+        <Tag color="purple" className="!m-0 !rounded-full">Clinic-wide</Tag>
+        <span>
+          {isAdmin
+            ? "Files you upload are shared with every doctor (forms, price list, clinic map, health posters). You can see and remove all files."
+            : "Files from the clinic admin are shared with you. Files you upload are yours — only you and the admin can remove them."}
+        </span>
+      </div>
 
       <Tabs
         activeKey={activeTab}

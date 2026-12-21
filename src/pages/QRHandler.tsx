@@ -50,7 +50,7 @@ export const QRHandler: React.FC = () => {
         // If it's an image file, get the image URL
         if (response.file.type === 'image') {
           try {
-            const imageBlob = await fileManagerService.downloadFile(id);
+            const imageBlob = await fileManagerService.downloadFileByQR(id);
             const newImageUrl = URL.createObjectURL(imageBlob);
             setImageUrl(newImageUrl);
             imageUrlRef.current = newImageUrl;
@@ -93,7 +93,7 @@ export const QRHandler: React.FC = () => {
     
     try {
       setDownloading(true);
-      const blob = await fileManagerService.downloadFile(file._id);
+      const blob = await fileManagerService.downloadFileByQR(fileId ?? file._id);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

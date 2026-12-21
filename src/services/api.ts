@@ -414,6 +414,13 @@ export const fileManagerService = {
     return response.data;
   },
 
+  /** Public (no login) download for patients who scanned a file's QR code. */
+  downloadFileByQR: async (fileId: string): Promise<Blob> => {
+    const response: AxiosResponse<Blob> = await api.get(`/files/qr/${fileId}/download`, {
+      responseType: "blob",
+    });
+    return response.data;
+  },
 };
 
 export default api;
