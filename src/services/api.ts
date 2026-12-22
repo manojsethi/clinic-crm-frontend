@@ -14,13 +14,7 @@ import {
   FileItem,
   FileManagerResult,
 } from "../types";
-import {
-  clearTokens,
-  clearUser,
-  getAccessToken,
-  getRefreshToken,
-  setTokens,
-} from "../utils/token";
+import { clearUser } from "../utils/token";
 import { newRequestId, reportAxiosError } from "../utils/errorReporter";
 
 const API_BASE_URL = `${import.meta.env.VITE_CLINIC_BACKEND_URL}/api`;
@@ -41,22 +35,12 @@ const asPublic = (action: string, extra: Record<string, unknown> = {}) =>
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// Request interceptor to add auth token
+// Auth is carried by httpOnly cookies (withCredentials) — no token handling here.
 api.interceptors.request.use(
   (config) => {
     // Shared id: lets the Error log match this request with what the server saw
     config.headers["X-Request-Id"] = newRequestId();
     (config as any).metadata = { startedAt: Date.now() };
-
-    // Skip authentication for public endpoints
-    if (config.url?.includes('/files/qr/') || (config as any).isPublic) {
-      return config;
-    }
-    
-    const token = getAccessToken();
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
     return config;
   },
   (error) => {
@@ -90,27 +74,19 @@ api.interceptors.response.use(
       originalRequest._retry = true;
 
       try {
+        // Server renews the access-token cookie from the refresh-token cookie
         const response = await axios.post(
           `${API_BASE_URL}/auth/refresh`,
           {},
           { withCredentials: true }
         );
 
-        const newAccessToken = response.data.accessToken as string | undefined;
-        const existingRefresh = getRefreshToken();
-
-        if (newAccessToken && existingRefresh) {
-          setTokens(newAccessToken, existingRefresh);
-          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-        }
-
-        if (response.data.user || newAccessToken) {
+        if (response.data?.user) {
           return api(originalRequest);
         }
 
         throw new Error("Refresh failed");
       } catch (refreshError) {
-        clearTokens();
         clearUser();
         window.location.href = "/login";
         return Promise.reject(refreshError);
@@ -145,7 +121,6 @@ export const authService = {
 
   logout: async (): Promise<void> => {
     await api.post("/auth/logout");
-    clearTokens();
   },
 
   refresh: async (): Promise<LoginResponse> => {
@@ -167,10 +142,6 @@ export const qrService = {
     );
     return response.data;
   },
-  getCurrentQR: async (): Promise<QRData> => {
-    const response: AxiosResponse<QRData> = await api.get("/qr/current");
-    return response.data;
-  },
   validateToken: async (
     tokenId: string
   ): Promise<{ msg: string; valid: boolean; token?: any }> => {
@@ -179,20 +150,6 @@ export const qrService = {
       valid: boolean;
       token?: any;
     }> = await getWithRetry(`/qr/validate/${tokenId}`, asPublic("Patient opened registration link"));
-    return response.data;
-  },
-  consumeQr: async (qr: string, roomId?: string): Promise<QRData> => {
-    const params = new URLSearchParams();
-    if (roomId) params.append("roomId", roomId);
-
-    console.log("🔍 [API] Consuming QR with params:", {
-      qr,
-      roomId,
-      params: params.toString(),
-    });
-    const response: AxiosResponse<QRData> = await api.post(
-      `/qr/consume/${qr}?${params.toString()}`
-    );
     return response.data;
   },
   updateCurrentTokenRoomId: async (roomId: string): Promise<{ msg: string; data?: any }> => {
@@ -240,7 +197,6 @@ export const registrationService = {
     search?: string;
     startDate?: string;
     endDate?: string;
-    status?: string;
   }): Promise<{ registrations: Registration[]; pagination: Pagination }> => {
     const response: AxiosResponse<{
       registrations: Registration[];
@@ -264,7 +220,6 @@ export const registrationService = {
       search?: string;
       startDate?: string;
       endDate?: string;
-      status?: string;
     }
   ): Promise<{ registrations: Registration[]; pagination: Pagination }> => {
     const response: AxiosResponse<{

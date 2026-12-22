@@ -99,7 +99,7 @@ const UserManagementForm = ({
           label="Password"
           rules={[
             { required: true, message: "Enter a password" },
-            { min: 6, message: "At least 6 characters" },
+            { min: 8, message: "At least 8 characters" },
           ]}
         >
           <Input.Password

@@ -45,24 +45,7 @@ export const RegistrationSetup: React.FC = () => {
         return;
       }
 
-      // First, try to get the existing QR token from localStorage (generated during device-doctor mapping)
-      const existingToken = localStorage.getItem("currentQrToken");
-      console.log("🔍 Checking for existing token:", existingToken);
-      if (existingToken) {
-        console.log(
-          "✅ Using existing QR token from device-doctor mapping:",
-          existingToken
-        );
-        setQrData({
-          token: existingToken,
-          valid: true,
-          createdAt: new Date().toISOString(),
-        });
-        // Don't clear loading here - let the QR composition useEffect handle it
-        return;
-      }
-
-      // If no existing token, generate a new one
+      // Always ask the server for a fresh code for this kiosk (it invalidates older ones)
       const data = await qrService.getQR(deviceId, doctorId);
       setQrData(data);
       // Don't clear loading here - let the QR composition useEffect handle it
@@ -82,6 +65,8 @@ export const RegistrationSetup: React.FC = () => {
       // If no device/doctor info, show error and stop loading
       setLoading(false);
     }
+    // Run only when the kiosk's device/doctor changes, not on every render of fetchQR
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId, doctorId]);
 
   // Auto-join room when connected and have device/doctor info
@@ -220,8 +205,6 @@ export const RegistrationSetup: React.FC = () => {
   };
 
   const handleBack = async () => {
-    // Clear the stored QR token when going back
-    localStorage.removeItem("currentQrToken");
     // Clear device-doctor mapping when going back
     if (deviceId) {
       try {

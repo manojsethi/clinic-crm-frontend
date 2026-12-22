@@ -12,7 +12,6 @@ export interface LoginRequest {
 
 export interface LoginResponse {
   user: User;
-  tokens: { accessToken: string; refreshToken: string };
 }
 
 export interface RegistrationData {

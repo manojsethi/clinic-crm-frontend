@@ -74,7 +74,9 @@ export const Registration: React.FC = () => {
   const [calculatedAge, setCalculatedAge] = useState<string>("");
   const [searchParams] = useSearchParams();
   const [done, setDone] = useState<null | "created" | "updated" | "used">(null);
-  const [linkState, setLinkState] = useState<"valid" | "used" | "invalid" | "offline">("valid");
+  const [linkState, setLinkState] = useState<"valid" | "used" | "invalid" | "offline" | "ended">("valid");
+  // Device this link belongs to: lets us react when its kiosk session ends
+  const [tokenDeviceId, setTokenDeviceId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [step, setStep] = useState(0);
   const allValues = Form.useWatch([], form);
@@ -107,10 +109,10 @@ export const Registration: React.FC = () => {
   };
 
   const { notification } = useApp();
-  const { socket, joinRoom } = useSocket();
+  // Anonymous socket: only used to hear SESSION_ENDED for this kiosk
+  const { socket } = useSocket();
   const { clearRegistrationContext } = useRegistrationContext();
   const tokenId = searchParams.get("token");
-  const [roomId, setRoomId] = useState<string | null>(null);
 
   // Function to calculate age from date of birth
   const calculateAge = (dob: dayjs.Dayjs | null) => {
@@ -130,12 +132,11 @@ export const Registration: React.FC = () => {
 
       try {
         const tokenValidation = await qrService.validateToken(tokenId);
-        const valid = !!tokenValidation.token?.tokenInfo?.valid;
+        const info = tokenValidation.token?.tokenInfo;
+        const valid = !!info?.valid;
         setTokenValid(valid);
-        setLinkState(valid ? "valid" : "used");
-
-        const tokenRoomId = tokenValidation.token?.tokenInfo?.roomId;
-        if (tokenRoomId) setRoomId(tokenRoomId);
+        setLinkState(valid ? "valid" : info?.endedReason === "session_ended" ? "ended" : "used");
+        setTokenDeviceId(info?.deviceId ? String(info.deviceId) : null);
 
         // A used link only opens for editing on the phone that submitted it
         // (it holds the private edit key). Everyone else sees "already used".
@@ -162,26 +163,6 @@ export const Registration: React.FC = () => {
     validateToken();
   }, [tokenId, retryCount]);
 
-  // Join room when page loads (but don't consume QR yet)
-  useEffect(() => {
-    const joinRoomIfNeeded = async () => {
-      if (!socket || !roomId) return;
-
-      try {
-        console.log("🏠 Joining room:", roomId);
-        joinRoom(roomId);
-        console.log("✅ Room joined successfully");
-      } catch (error: any) {
-        console.error("❌ Failed to join room:", error);
-      }
-    };
-
-    // Join room when socket is connected and roomId is available
-    if (socket && roomId) {
-      joinRoomIfNeeded();
-    }
-  }, [socket, roomId, joinRoom]);
-
   // Calculate age when existing registration data is loaded
   useEffect(() => {
     if (existingRegistration && existingRegistration.dob) {
@@ -193,6 +174,42 @@ export const Registration: React.FC = () => {
   useEffect(() => {
     if (!validatingToken && existingRegistration && !tokenValid) setStep(STEPS.length - 1);
   }, [validatingToken, existingRegistration, tokenValid]);
+
+  // The kiosk ended its session: close this form right away (unless the
+  // patient already submitted and is only editing their own registration).
+  useEffect(() => {
+    if (!socket || !tokenDeviceId) return;
+    const handleSessionEnded = (data: { deviceId: string }) => {
+      if (data.deviceId !== tokenDeviceId || existingRegistration || done) return;
+      setTokenValid(false);
+      setLinkState("ended");
+    };
+    socket.on("SESSION_ENDED", handleSessionEnded);
+    return () => {
+      socket.off("SESSION_ENDED", handleSessionEnded);
+    };
+  }, [socket, tokenDeviceId, existingRegistration, done]);
+
+  // Phones drop sockets while locked/backgrounded: re-check the link when the
+  // patient comes back to the page, so a missed SESSION_ENDED still applies.
+  useEffect(() => {
+    if (!tokenId || done || existingRegistration || linkState !== "valid") return;
+    const recheck = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await qrService.validateToken(tokenId);
+        const info = res.token?.tokenInfo;
+        if (info && !info.valid) {
+          setTokenValid(false);
+          setLinkState(info.endedReason === "session_ended" ? "ended" : "used");
+        }
+      } catch {
+        /* offline: the submit itself will report problems */
+      }
+    };
+    document.addEventListener("visibilitychange", recheck);
+    return () => document.removeEventListener("visibilitychange", recheck);
+  }, [tokenId, done, existingRegistration, linkState]);
 
   // Listen for device available event to clear registration context
   useEffect(() => {
@@ -271,6 +288,10 @@ export const Registration: React.FC = () => {
         if (error.response?.status === 409) {
           // Someone (or another device) already used this code
           setDone("used");
+        } else if (error.response?.status === 410) {
+          // The kiosk session ended while the patient was filling the form
+          setTokenValid(false);
+          setLinkState("ended");
         } else if (!error.response) {
           message.error("No internet connection. Please check your connection and tap Confirm again.");
         } else {
@@ -363,6 +384,23 @@ export const Registration: React.FC = () => {
           title="Invalid link"
           description="This registration link isn't valid. Please scan the QR code on the clinic screen again."
         />
+      </PublicShell>
+    );
+  }
+
+  if (linkState === "ended") {
+    return (
+      <PublicShell>
+        <CenterCard
+          icon={<InfoCircleFilled />}
+          tone="amber"
+          title="This check-in session has ended"
+          description="The clinic closed the session this QR code belonged to, so this form can no longer be submitted."
+        >
+          <div className="surface p-4 text-left text-[14px] text-slate-600">
+            Please scan the QR code shown on the clinic screen again, or ask the front desk for help.
+          </div>
+        </CenterCard>
       </PublicShell>
     );
   }

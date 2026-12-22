@@ -113,20 +113,6 @@ export const useSocket = () => {
         }
     }, [socket, isConnected]);
 
-    const generateQR = useCallback(() => {
-        if (socket && isConnected) {
-            socket.emit('GENERATE_QR', { roomId: currentRoom || undefined });
-        }
-    }, [socket, isConnected, currentRoom]);
-
-    const consumeQR = useCallback((tokenId: string, roomId?: string) => {
-        if (socket && isConnected) {
-            const finalRoomId = roomId || currentRoom || undefined;
-            console.log('🔍 [SOCKET] Consuming QR with roomId:', finalRoomId);
-            socket.emit('CONSUME_QR', { tokenId, roomId: finalRoomId });
-        }
-    }, [socket, isConnected, currentRoom]);
-
     return {
         socket,
         qr,
@@ -135,7 +121,5 @@ export const useSocket = () => {
         joinRoom,
         joinDeviceDoctorRoom,
         leaveRoom,
-        generateQR,
-        consumeQR
     };
 };

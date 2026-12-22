@@ -105,9 +105,6 @@ export const QRScanner: React.FC = () => {
           deviceName: selectedDevice?.deviceName || "",
           doctorName: selectedDoctor?.username || "",
         });
-        if (mappingResult.data?.qrToken) {
-          localStorage.setItem("currentQrToken", mappingResult.data.qrToken);
-        }
         navigate("/registration-setup");
       } else {
         message.error(mappingResult.message || "Failed to start session");

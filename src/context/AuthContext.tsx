@@ -7,7 +7,7 @@ import React, {
 } from "react";
 import { User, LoginRequest, AuthContextType } from "../types";
 import { authService } from "../services/api";
-import { getUser, setUser, clearUser, setTokens } from "../utils/token";
+import { getUser, setUser, clearUser } from "../utils/token";
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -36,7 +36,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const response = await authService.login(credentials);
       setUserState(response.user);
       setUser(response.user);
-      setTokens(response.tokens?.accessToken, response.tokens?.refreshToken);
     } catch (error) {
       console.error("Login failed:", error);
       throw error;

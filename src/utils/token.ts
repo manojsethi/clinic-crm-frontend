@@ -1,32 +1,32 @@
-export const setTokens = (accessToken: string, refreshToken: string) => {
-  localStorage.setItem("accessToken", accessToken);
-  localStorage.setItem("refreshToken", refreshToken);
-};
+/**
+ * The session itself lives in httpOnly cookies set by the server — page
+ * scripts can't read them, by design. Only the signed-in user's public
+ * profile (id, username, role) is kept here, to render the UI.
+ */
+const USER_KEY = "user";
 
-export const getAccessToken = (): string | null => {
-  return localStorage.getItem("accessToken");
-};
-
-export const getRefreshToken = (): string | null => {
-  return localStorage.getItem("refreshToken");
-};
-
-export const clearTokens = () => {
+// Older versions stored raw JWTs in localStorage; wipe them on load.
+try {
   localStorage.removeItem("accessToken");
   localStorage.removeItem("refreshToken");
-};
+  localStorage.removeItem("currentQrToken");
+} catch {
+  /* storage unavailable */
+}
 
 export const getUser = (): any => {
-  const user = localStorage.getItem("user");
-  return user ? JSON.parse(user) : null;
+  try {
+    const user = localStorage.getItem(USER_KEY);
+    return user ? JSON.parse(user) : null;
+  } catch {
+    return null;
+  }
 };
 
 export const setUser = (user: any) => {
-  localStorage.setItem("user", JSON.stringify(user));
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
 };
 
-
-
 export const clearUser = () => {
-  localStorage.removeItem("user");
+  localStorage.removeItem(USER_KEY);
 };
