@@ -74,7 +74,8 @@ export const Registration: React.FC = () => {
   const [calculatedAge, setCalculatedAge] = useState<string>("");
   const [searchParams] = useSearchParams();
   const [done, setDone] = useState<null | "created" | "updated" | "used">(null);
-  const [linkState, setLinkState] = useState<"valid" | "used" | "invalid">("valid");
+  const [linkState, setLinkState] = useState<"valid" | "used" | "invalid" | "offline">("valid");
+  const [retryCount, setRetryCount] = useState(0);
   const [step, setStep] = useState(0);
   const allValues = Form.useWatch([], form);
 
@@ -147,17 +148,19 @@ export const Registration: React.FC = () => {
             setExistingRegistration(null);
           }
         }
-      } catch {
-        // validate endpoint answers 400 for unknown tokens
+      } catch (err: any) {
         setTokenValid(false);
-        setLinkState("invalid");
+        // Only a real answer from the server (400 for unknown tokens) means the
+        // link is bad. No response = the phone couldn't connect: let them retry.
+        setLinkState(err?.response ? "invalid" : "offline");
       } finally {
         setValidatingToken(false);
       }
     };
 
+    setValidatingToken(true);
     validateToken();
-  }, [tokenId]);
+  }, [tokenId, retryCount]);
 
   // Join room when page loads (but don't consume QR yet)
   useEffect(() => {
@@ -322,6 +325,31 @@ export const Registration: React.FC = () => {
           title="Checking your link…"
           description="This only takes a moment."
         />
+      </PublicShell>
+    );
+  }
+
+  if (linkState === "offline") {
+    return (
+      <PublicShell>
+        <CenterCard
+          icon={<ExclamationCircleFilled />}
+          tone="amber"
+          title="Couldn't connect"
+          description="We couldn't reach the clinic server. Check your internet connection and try again — your link is still fine."
+        >
+          <Button
+            type="primary"
+            size="large"
+            block
+            onClick={() => {
+              setLinkState("valid");
+              setRetryCount((c) => c + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </CenterCard>
       </PublicShell>
     );
   }

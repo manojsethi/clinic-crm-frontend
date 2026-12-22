@@ -50,6 +50,7 @@ const basePayload = () => {
   const u = getUser();
   return {
     page: window.location.pathname + window.location.search,
+    origin: window.location.origin,
     screen: `${window.screen?.width}x${window.screen?.height}`,
     language: navigator.language,
     network: networkInfo(),
@@ -122,9 +123,6 @@ export const reportError = (r: ClientReport) => {
 
 /* ---------------- axios integration ---------------- */
 
-/** Public (patient) endpoints whose 4xx answers are worth reporting. */
-const PATIENT_URL = /^\/(registration\/[^/]+$|registration\/token\/|qr\/validate\/|files\/qr\/)/;
-
 export const reportAxiosError = (error: any) => {
   const cfg = error?.config;
   if (!cfg || error?.code === "ERR_CANCELED") return;
@@ -137,16 +135,12 @@ export const reportAxiosError = (error: any) => {
   const data = error.response?.data;
   const responseMessage = typeof data === "object" && data ? data.msg ?? data.message : undefined;
 
-  let level: "error" | "warning" = "error";
-  if (status) {
-    if (status === 401 || status === 403) return; // handled by sign-in / refresh
-    if (/^\/auth\//.test(url)) return; // wrong password etc. is not a system problem
-    if (status < 500) {
-      if (!PATIENT_URL.test(url)) return; // staff form mistakes (e.g. duplicate username)
-      if (method === "GET" && url.startsWith("/registration/token/") && status === 404) return; // normal
-      level = "warning";
-    }
-  }
+  // The server records its own errors and rejections (with the device info).
+  // The device only reports what the server CANNOT see: no reply at all,
+  // or a gateway error meaning the backend itself was down/unreachable.
+  const gatewayDown = status === 502 || status === 503 || status === 504;
+  if (status && !gatewayDown) return;
+  const level: "error" | "warning" = "error";
 
   reportError({
     kind: status ? "request_failed" : "network",

@@ -85,6 +85,18 @@ const DIAG: Record<string, { label: string; color: string; means: string; todo: 
     means: "A bug in the web page itself on this phone/browser.",
     todo: "Expand → note the browser and the error/stack; a developer can reproduce it on the same browser.",
   },
+  SERVER_DOWN: {
+    label: "Server down / unreachable",
+    color: "red",
+    means: "The web server answered that the backend was not available (502/503/504) — the app server was stopped, restarting or overloaded.",
+    todo: "Check the backend process on the server (e.g. pm2 status) and restart it if needed.",
+  },
+  DEVICE_PROBLEM: {
+    label: "Problem on device",
+    color: "default",
+    means: "Something went wrong in the browser on this device.",
+    todo: "Expand for the message and device details.",
+  },
   SERVER_BACKGROUND_ERROR: {
     label: "Background server error",
     color: "volcano",
@@ -198,12 +210,12 @@ const ErrorLogs: React.FC = () => {
     {
       title: "When",
       dataIndex: "createdAt",
-      width: 130,
+      width: 150,
       render: (d: string) => (
         <Tooltip title={dayjs(d).format("D MMM YYYY, h:mm:ss A")}>
           <div className="leading-tight">
-            <div className="text-slate-800">{dayjs(d).fromNow()}</div>
-            <div className="text-xs text-slate-400">{dayjs(d).format("D MMM, h:mm A")}</div>
+            <div className="whitespace-nowrap text-slate-800">{dayjs(d).fromNow()}</div>
+            <div className="whitespace-nowrap text-xs text-slate-400">{dayjs(d).format("D MMM, h:mm A")}</div>
           </div>
         </Tooltip>
       ),
@@ -226,8 +238,9 @@ const ErrorLogs: React.FC = () => {
     {
       title: "What happened",
       key: "what",
+      width: 380,
       render: (_: any, r: ErrorLogEntry) => (
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-[380px]" title={r.message}>
           <div className="truncate font-semibold text-slate-900">{r.action || r.message}</div>
           {r.action && <div className="truncate text-xs text-slate-500">{r.message}</div>}
           {!r.action && r.page && <div className="truncate text-xs text-slate-500">{r.page}</div>}
@@ -271,7 +284,7 @@ const ErrorLogs: React.FC = () => {
           </Tag>
         ) : r.kind === "app_crash" ? (
           <Tag className="!rounded-full">Crash</Tag>
-        ) : r.source === "client" ? (
+        ) : r.source === "client" && r.endpoint ? (
           <Tag className="!rounded-full">No response</Tag>
         ) : (
           <Tag className="!rounded-full">—</Tag>
@@ -467,7 +480,8 @@ const ErrorLogs: React.FC = () => {
           columns={columns}
           dataSource={logs}
           loading={loading}
-          scroll={{ x: 900 }}
+          scroll={{ x: 1100 }}
+          tableLayout="fixed"
           expandable={{ expandedRowRender: expanded, expandRowByClick: true }}
           rowClassName={() => "clickable-row"}
           onChange={(p: TablePaginationConfig) => {

@@ -35,6 +35,12 @@ const api = axios.create({
 /** Tag a request with what the user was doing — shown in the admin Error log. */
 const as = (action: string, extra: Record<string, unknown> = {}) => ({ action, ...extra }) as any;
 
+/** Patient (public) requests: no cookies and no staff token — patients aren't signed in. */
+const asPublic = (action: string, extra: Record<string, unknown> = {}) =>
+  as(action, { ...extra, withCredentials: false, isPublic: true });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 // Request interceptor to add auth token
 api.interceptors.request.use(
   (config) => {
@@ -43,7 +49,7 @@ api.interceptors.request.use(
     (config as any).metadata = { startedAt: Date.now() };
 
     // Skip authentication for public endpoints
-    if (config.url?.includes('/files/qr/')) {
+    if (config.url?.includes('/files/qr/') || (config as any).isPublic) {
       return config;
     }
     
@@ -75,7 +81,10 @@ api.interceptors.response.use(
     // let it reach the caller instead of reloading the page.
     const isAuthCall = /\/auth\/(login|refresh)/.test(originalRequest?.url ?? "");
     const shouldRetry =
-      (status === 401 || status === 403) && !originalRequest._retry && !isAuthCall;
+      (status === 401 || status === 403) &&
+      !originalRequest._retry &&
+      !isAuthCall &&
+      !originalRequest?.isPublic;
 
     if (shouldRetry) {
       originalRequest._retry = true;
@@ -111,6 +120,18 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+/** GET that retries when the phone couldn't reach the server (flaky mobile data / Wi-Fi). */
+const getWithRetry = async (url: string, config: any, attempts = 3) => {
+  for (let i = 1; ; i++) {
+    try {
+      return await api.get(url, config);
+    } catch (err: any) {
+      if (err?.response || i >= attempts) throw err; // real server answer, or out of tries
+      await sleep(800 * i);
+    }
+  }
+};
 
 export const authService = {
   login: async (credentials: LoginRequest): Promise<LoginResponse> => {
@@ -157,7 +178,7 @@ export const qrService = {
       msg: string;
       valid: boolean;
       token?: any;
-    }> = await api.get(`/qr/validate/${tokenId}`, as("Patient opened registration link"));
+    }> = await getWithRetry(`/qr/validate/${tokenId}`, asPublic("Patient opened registration link"));
     return response.data;
   },
   consumeQr: async (qr: string, roomId?: string): Promise<QRData> => {
@@ -189,13 +210,13 @@ export const registrationService = {
     data: RegistrationData
   ): Promise<{ msg: string; registration: Registration; editKey?: string }> => {
     const response: AxiosResponse<{ msg: string; registration: Registration; editKey?: string }> =
-      await api.post(`/registration/${tokenId}`, data, as("Patient submitted registration"));
+      await api.post(`/registration/${tokenId}`, data, asPublic("Patient submitted registration"));
     return response.data;
   },
   getRegistrationByToken: async (tokenId: string, editKey: string): Promise<Registration> => {
     const response: AxiosResponse<Registration> = await api.get(
       `/registration/token/${tokenId}`,
-      as("Patient reopened own registration", { headers: { "x-edit-key": editKey } })
+      asPublic("Patient reopened own registration", { headers: { "x-edit-key": editKey } })
     );
     return response.data;
   },
@@ -208,7 +229,7 @@ export const registrationService = {
       await api.put(
         `/registration/token/${tokenId}`,
         data,
-        as("Patient updated registration", { headers: { "x-edit-key": editKey } })
+        asPublic("Patient updated registration", { headers: { "x-edit-key": editKey } })
       );
     return response.data;
   },
