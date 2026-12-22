@@ -64,6 +64,12 @@ const STEPS = [
   { key: "review", short: "Review", title: "Review & confirm", sub: "Check your answers before submitting", icon: <CheckCircleOutlined />, fields: [] as string[] },
 ];
 
+type LinkState = "valid" | "used" | "invalid" | "offline" | "ended" | "expired";
+
+/** Screen to show for a link the server says is no longer valid. */
+const closedState = (endedReason?: string): LinkState =>
+  endedReason === "session_ended" ? "ended" : endedReason === "expired" ? "expired" : "used";
+
 export const Registration: React.FC = () => {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
@@ -72,9 +78,9 @@ export const Registration: React.FC = () => {
   const [existingRegistration, setExistingRegistration] = useState<any>(null);
   const [selectedCountry, setSelectedCountry] = useState<any>("in");
   const [calculatedAge, setCalculatedAge] = useState<string>("");
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [done, setDone] = useState<null | "created" | "updated" | "used">(null);
-  const [linkState, setLinkState] = useState<"valid" | "used" | "invalid" | "offline" | "ended">("valid");
+  const [linkState, setLinkState] = useState<LinkState>("valid");
   // Device this link belongs to: lets us react when its kiosk session ends
   const [tokenDeviceId, setTokenDeviceId] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -120,8 +126,12 @@ export const Registration: React.FC = () => {
   };
 
 
-  // Validate token on page load
+  // Open the link on page load. The QR on the clinic screen is shared by
+  // everyone who scans it: the server swaps it for this phone's own
+  // single-use ticket, and the URL is switched to that ticket (so a reload
+  // keeps the same form instead of taking another ticket).
   useEffect(() => {
+    let switchingToTicket = false;
     const validateToken = async () => {
       if (!tokenId) {
         setLinkState("invalid");
@@ -131,11 +141,16 @@ export const Registration: React.FC = () => {
       }
 
       try {
-        const tokenValidation = await qrService.validateToken(tokenId);
-        const info = tokenValidation.token?.tokenInfo;
+        const opened = await qrService.openLink(tokenId);
+        if (opened.ticket && opened.ticket !== tokenId) {
+          switchingToTicket = true;
+          setSearchParams({ token: opened.ticket }, { replace: true });
+          return;
+        }
+        const info = opened.tokenInfo;
         const valid = !!info?.valid;
         setTokenValid(valid);
-        setLinkState(valid ? "valid" : info?.endedReason === "session_ended" ? "ended" : "used");
+        setLinkState(valid ? "valid" : closedState(info?.endedReason));
         setTokenDeviceId(info?.deviceId ? String(info.deviceId) : null);
 
         // A used link only opens for editing on the phone that submitted it
@@ -151,16 +166,24 @@ export const Registration: React.FC = () => {
         }
       } catch (err: any) {
         setTokenValid(false);
-        // Only a real answer from the server (400 for unknown tokens) means the
-        // link is bad. No response = the phone couldn't connect: let them retry.
-        setLinkState(err?.response ? "invalid" : "offline");
+        // Only a real answer from the server means the link is bad.
+        // No response = the phone couldn't connect: let them retry.
+        const code = err?.response?.data?.code;
+        setLinkState(
+          !err?.response ? "offline"
+          : code === "SESSION_ENDED" ? "ended"
+          : code === "EXPIRED" ? "expired"
+          : "invalid"
+        );
       } finally {
-        setValidatingToken(false);
+        if (!switchingToTicket) setValidatingToken(false);
       }
     };
 
     setValidatingToken(true);
     validateToken();
+    // setSearchParams is stable for this page; re-run only for a new link / retry
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenId, retryCount]);
 
   // Calculate age when existing registration data is loaded
@@ -201,7 +224,7 @@ export const Registration: React.FC = () => {
         const info = res.token?.tokenInfo;
         if (info && !info.valid) {
           setTokenValid(false);
-          setLinkState(info.endedReason === "session_ended" ? "ended" : "used");
+          setLinkState(closedState(info.endedReason));
         }
       } catch {
         /* offline: the submit itself will report problems */
@@ -279,19 +302,19 @@ export const Registration: React.FC = () => {
       }
 
       try {
-        // The server claims the QR code and refreshes the clinic screen itself,
+        // The server claims this phone's ticket (single-use),
         // so nothing here depends on the phone's live connection.
         const response = await registrationService.createRegistration(tokenId, registrationData);
         if (response.editKey) saveEditKey(tokenId, response.editKey);
         setDone("created");
       } catch (error: any) {
         if (error.response?.status === 409) {
-          // Someone (or another device) already used this code
+          // This phone's ticket was already submitted (double tap / another tab)
           setDone("used");
         } else if (error.response?.status === 410) {
-          // The kiosk session ended while the patient was filling the form
+          // The kiosk session ended, or the form timed out, while filling it in
           setTokenValid(false);
-          setLinkState("ended");
+          setLinkState(error.response?.data?.code === "EXPIRED" ? "expired" : "ended");
         } else if (!error.response) {
           message.error("No internet connection. Please check your connection and tap Confirm again.");
         } else {
@@ -321,8 +344,8 @@ export const Registration: React.FC = () => {
         icon: <CheckCircleFilled />,
       },
       used: {
-        title: "This QR code was already used",
-        text: "Each code works for one patient only. Please scan the new code on the clinic screen, or ask the front desk for help.",
+        title: "This form was already submitted",
+        text: "This form has already been sent (maybe from another tab). To register someone else, scan the code on the clinic screen again, or ask the front desk for help.",
         tone: "amber" as const,
         icon: <InfoCircleFilled />,
       },
@@ -405,21 +428,38 @@ export const Registration: React.FC = () => {
     );
   }
 
+  if (linkState === "expired") {
+    return (
+      <PublicShell>
+        <CenterCard
+          icon={<InfoCircleFilled />}
+          tone="amber"
+          title="This link has expired"
+          description="QR codes on the clinic screen change every minute, and each form stays open for 30 minutes."
+        >
+          <div className="surface p-4 text-left text-[14px] text-slate-600">
+            Please scan the QR code shown on the clinic screen again to get a fresh form.
+          </div>
+        </CenterCard>
+      </PublicShell>
+    );
+  }
+
   if (linkState === "used" && !existingRegistration) {
     return (
       <PublicShell>
         <CenterCard
           icon={<InfoCircleFilled />}
           tone="amber"
-          title="This QR code was already used"
-          description="Each code works for one patient only, and a registration was already submitted with it."
+          title="This form was already submitted"
+          description="Each scan gives one person their own form, and this one has already been sent."
         >
           <div className="surface space-y-3 p-4 text-left text-[14px] text-slate-600">
             <div>
               <b className="text-slate-900">Just registered?</b> You're all set — please take a seat.
             </div>
             <div>
-              <b className="text-slate-900">New patient?</b> Scan the new code shown on the clinic screen.
+              <b className="text-slate-900">Registering someone else?</b> Scan the code on the clinic screen again for a new form.
             </div>
           </div>
         </CenterCard>

@@ -369,12 +369,12 @@ export const Dashboard: React.FC = () => {
           />
         ) : (
           <StatCard
-            label="Live QR codes"
+            label="Forms in progress"
             value={stats.validTokens ?? 0}
             icon={<QrcodeOutlined />}
             tone="amber"
             loading={loading}
-            hint={`${(stats.consumedTokens ?? 0).toLocaleString()} scanned`}
+            hint={`${(stats.consumedTokens ?? 0).toLocaleString()} scans in total`}
           />
         )}
       </div>

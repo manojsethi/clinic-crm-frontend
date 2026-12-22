@@ -19,6 +19,9 @@ import { qrService, deviceDoctorMappingService } from "../services/api";
 import { QRData } from "../types";
 import { useRegistrationContext } from "../context/RegistrationContext";
 
+/** How often the kiosk shows a fresh code (server accepts each code for 3 minutes). */
+const KIOSK_ROTATE_MS = 60 * 1000;
+
 export const RegistrationSetup: React.FC = () => {
   const navigate = useNavigate();
   const { deviceId, doctorId, deviceName, doctorName, setRegistrationContext } =
@@ -67,6 +70,27 @@ export const RegistrationSetup: React.FC = () => {
     }
     // Run only when the kiosk's device/doctor changes, not on every render of fetchQR
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviceId, doctorId]);
+
+  // Rotate the shared code every minute. Each phone that scans it gets its own
+  // ticket from the server, so many people can scan the same code at once.
+  // Old codes keep working for ~3 minutes, so a refresh never cuts anyone off,
+  // while a photo of the screen sent outside the clinic stops working quickly.
+  useEffect(() => {
+    if (!deviceId || !doctorId) return;
+    const timer = setInterval(async () => {
+      try {
+        const data = await qrService.getQR(deviceId, doctorId);
+        if (data?.token) setQrData(data);
+      } catch (error) {
+        console.error("Failed to refresh kiosk QR code:", error);
+        message.warning({
+          key: "qr-refresh",
+          content: "Couldn't refresh the QR code — check this screen's internet connection.",
+        });
+      }
+    }, KIOSK_ROTATE_MS);
+    return () => clearInterval(timer);
   }, [deviceId, doctorId]);
 
   // Auto-join room when connected and have device/doctor info

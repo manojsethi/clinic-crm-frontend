@@ -97,17 +97,29 @@ api.interceptors.response.use(
   }
 );
 
-/** GET that retries when the phone couldn't reach the server (flaky mobile data / Wi-Fi). */
-const getWithRetry = async (url: string, config: any, attempts = 3) => {
+/** Request that retries when the phone couldn't reach the server (flaky mobile data / Wi-Fi). */
+const withRetry = async <T,>(send: () => Promise<T>, attempts = 3): Promise<T> => {
   for (let i = 1; ; i++) {
     try {
-      return await api.get(url, config);
+      return await send();
     } catch (err: any) {
       if (err?.response || i >= attempts) throw err; // real server answer, or out of tries
       await sleep(800 * i);
     }
   }
 };
+
+const getWithRetry = (url: string, config: any, attempts = 3) => withRetry(() => api.get(url, config), attempts);
+
+/** Status of a registration link, as the server describes it. */
+export interface LinkInfo {
+  valid: boolean;
+  kind: "kiosk" | "ticket";
+  /** session_ended | expired */
+  endedReason?: string;
+  expiresAt?: string;
+  deviceId?: string;
+}
 
 export const authService = {
   login: async (credentials: LoginRequest): Promise<LoginResponse> => {
@@ -142,6 +154,16 @@ export const qrService = {
     );
     return response.data;
   },
+  /**
+   * Patient opened a scanned link. A kiosk code is exchanged for this phone's
+   * own single-use ticket; a ticket returns its status. Use `ticket` from now on.
+   */
+  openLink: async (token: string): Promise<{ valid: boolean; ticket: string; tokenInfo: LinkInfo }> => {
+    const response = await withRetry(() =>
+      api.post(`/qr/open/${encodeURIComponent(token)}`, {}, asPublic("Patient opened registration link"))
+    );
+    return response.data;
+  },
   validateToken: async (
     tokenId: string
   ): Promise<{ msg: string; valid: boolean; token?: any }> => {
@@ -149,7 +171,7 @@ export const qrService = {
       msg: string;
       valid: boolean;
       token?: any;
-    }> = await getWithRetry(`/qr/validate/${tokenId}`, asPublic("Patient opened registration link"));
+    }> = await getWithRetry(`/qr/validate/${encodeURIComponent(tokenId)}`, asPublic("Patient rechecked registration link"));
     return response.data;
   },
   updateCurrentTokenRoomId: async (roomId: string): Promise<{ msg: string; data?: any }> => {

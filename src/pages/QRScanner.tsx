@@ -29,8 +29,8 @@ const nextSteps = [
   },
   {
     icon: <SyncOutlined />,
-    title: "QR refreshes automatically",
-    text: "Every submission generates a new single-use code.",
+    title: "Many patients can scan at once",
+    text: "Each phone gets its own form. The code refreshes every minute.",
   },
 ];
 
