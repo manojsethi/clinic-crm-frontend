@@ -164,6 +164,8 @@ export interface CreateMappingRequest {
   deviceId: string;
   doctorId: string;
   notes?: string;
+  /** ISO time the session ends itself. */
+  endsAt?: string;
 }
 
 export interface MappingResult {

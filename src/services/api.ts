@@ -400,6 +400,16 @@ export const deviceDoctorMappingService = {
     return response.data;
   },
 
+  /** Push the session's end time back. Returns the new end time (ISO). */
+  extendSession: async (deviceId: string, doctorId: string, minutes: number): Promise<string> => {
+    const response = await api.post(
+      `/device-doctor-mapping/${encodeURIComponent(deviceId)}/extend`,
+      { doctorId, minutes },
+      as("Extend intake session")
+    );
+    return response.data.endsAt;
+  },
+
   endMapping: async (deviceId: string): Promise<MappingResult> => {
     const response: AxiosResponse<MappingResult> = await api.delete(
       `/device-doctor-mapping/${deviceId}`
@@ -497,3 +507,68 @@ export const fileManagerService = {
 };
 
 export default api;
+
+/* ------------------------------------------------------------------ */
+/* Counter screens (kiosk pairing)                                     */
+/* ------------------------------------------------------------------ */
+
+export interface KioskSessionInfo {
+  deviceId: string;
+  doctorId: string;
+  deviceName: string;
+  doctorName: string;
+}
+
+export interface KioskLinkInfo {
+  id: string;
+  pairedAt: string;
+  lastSeenAt?: string;
+  online: boolean;
+}
+
+/** Requests from a paired counter screen: no cookies, its secret in a header. */
+const asKiosk = (kioskToken: string, action: string) => ({
+  ...asPublic(action),
+  headers: { "X-Kiosk-Token": kioskToken },
+});
+
+export const kioskService = {
+  /** Staff: one-time code that pairs another screen with this session. */
+  createPairing: async (
+    deviceId: string,
+    doctorId: string
+  ): Promise<{ id: string; pairingCode: string; pairingExpiresAt: string }> => {
+    const response = await api.post("/kiosk/pairings", { deviceId, doctorId }, as("Create counter screen code"));
+    return response.data;
+  },
+
+  /** Staff: counter screens paired to this device. */
+  listLinks: async (deviceId: string): Promise<KioskLinkInfo[]> => {
+    const response = await api.get("/kiosk/links", { params: { deviceId }, ...as("List counter screens") });
+    return response.data.links;
+  },
+
+  /** Staff: disconnect a counter screen. */
+  revokeLink: async (id: string): Promise<void> => {
+    await api.delete(`/kiosk/links/${encodeURIComponent(id)}`, as("Disconnect counter screen"));
+  },
+
+  /** Counter screen: exchange the code for this screen's secret. */
+  pair: async (code: string): Promise<{ kioskToken: string; session: KioskSessionInfo }> => {
+    const response = await withRetry(() => api.post("/kiosk/pair", { code }, asPublic("Pair counter screen")));
+    return response.data;
+  },
+
+  session: async (kioskToken: string): Promise<KioskSessionInfo> => {
+    const response = await withRetry(() => api.get("/kiosk/session", asKiosk(kioskToken, "Counter screen session")));
+    return response.data.session;
+  },
+
+  getQR: async (kioskToken: string, roomId?: string): Promise<{ token: string }> => {
+    const response = await api.get("/kiosk/qr", {
+      params: roomId ? { roomId } : {},
+      ...asKiosk(kioskToken, "Counter screen QR"),
+    });
+    return response.data;
+  },
+};

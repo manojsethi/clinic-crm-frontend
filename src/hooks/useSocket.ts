@@ -14,8 +14,14 @@ interface RoomEventData {
     message: string;
 }
 
-export const useSocket = () => {
+/**
+ * @param kioskToken  set on a paired counter screen (no staff sign-in): the
+ *                    server lets it join only its own session's room.
+ */
+export const useSocket = (kioskToken?: string | null) => {
     const [socket, setSocket] = useState<Socket | null>(null);
+    /** Counter screen only: the server no longer accepts this screen's pairing. */
+    const [kioskRejected, setKioskRejected] = useState(false);
     const [qr, setQr] = useState<string>('');
     const [isConnected, setIsConnected] = useState(false);
     const [currentRoom, setCurrentRoom] = useState<string | null>(null);
@@ -28,7 +34,9 @@ export const useSocket = () => {
         const newSocket = io(backendUrl, {
             // Polling first, then upgrade — live proxies often break raw websocket-only
             transports: ['polling', 'websocket'],
-            withCredentials: true,
+            // A counter screen authenticates with its pairing secret, not cookies
+            withCredentials: !kioskToken,
+            ...(kioskToken ? { auth: { kioskToken } } : {}),
         });
 
         newSocket.on('connect', () => {
@@ -45,6 +53,14 @@ export const useSocket = () => {
 
         newSocket.on('connect_error', (err) => {
             console.error('[SOCKET] connect_error', err.message, { backendUrl });
+            if (err.message === 'KIOSK_INVALID') {
+                setKioskRejected(true);
+                newSocket.close(); // stop reconnecting with a dead pairing
+            }
+        });
+
+        newSocket.on('KIOSK_REVOKED', () => {
+            setKioskRejected(true);
         });
 
         newSocket.on('NEW_QR', (data: SocketEventData) => {
@@ -86,7 +102,7 @@ export const useSocket = () => {
         return () => {
             newSocket.close();
         };
-    }, []);
+    }, [kioskToken]);
 
     const joinRoom = useCallback((roomId: string) => {
         if (socket && isConnected) {
@@ -115,6 +131,7 @@ export const useSocket = () => {
 
     return {
         socket,
+        kioskRejected,
         qr,
         isConnected,
         currentRoom,

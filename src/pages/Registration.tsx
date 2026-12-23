@@ -202,8 +202,10 @@ export const Registration: React.FC = () => {
   // patient already submitted and is only editing their own registration).
   useEffect(() => {
     if (!socket || !tokenDeviceId) return;
-    const handleSessionEnded = (data: { deviceId: string }) => {
+    const handleSessionEnded = (data: { deviceId: string; reason?: string }) => {
       if (data.deviceId !== tokenDeviceId || existingRegistration || done) return;
+      // Session ran out of time: a form already open may still be finished
+      if (data.reason === "time_up") return;
       setTokenValid(false);
       setLinkState("ended");
     };

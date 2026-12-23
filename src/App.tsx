@@ -13,6 +13,7 @@ import { Registration } from "./pages/Registration";
 import { QRScanner } from "./pages/QRScanner";
 import { QRHandler } from "./pages/QRHandler";
 import { RegistrationSetup } from "./pages/RegistrationSetup";
+import { Kiosk } from "./pages/Kiosk";
 import { Dashboard } from "./pages/Dashboard";
 import { RegistrationManagement } from "./pages/RegistrationManagement";
 import { RegistrationDetail } from "./pages/RegistrationDetail";
@@ -39,6 +40,8 @@ function App() {
               />
               <Route path="/register" element={<Registration />} />
               <Route path="/qr/:fileId" element={<QRHandler />} />
+              {/* Paired counter screen: no sign-in, shows only the check-in QR */}
+              <Route path="/kiosk" element={<Kiosk />} />
 
               {/* Protected Routes */}
               <Route

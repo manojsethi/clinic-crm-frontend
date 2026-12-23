@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { Button, Form, Select, message, Alert } from "antd";
+import { Button, Form, Select, message, Alert, Segmented, TimePicker } from "antd";
+import dayjs, { Dayjs } from "dayjs";
 import {
   PlayCircleOutlined,
   TabletOutlined,
@@ -8,6 +9,7 @@ import {
   FormOutlined,
   SyncOutlined,
   PlusOutlined,
+  ClockCircleOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import { adminService, deviceDoctorMappingService } from "../services/api";
@@ -34,6 +36,20 @@ const nextSteps = [
   },
 ];
 
+type EndChoice = "2h" | "4h" | "midnight" | "custom";
+
+/** Today 23:59 — "until tonight" (also the safety net when nothing else is picked). */
+const tonight = () => dayjs().hour(23).minute(59).second(0).millisecond(0);
+
+const endTimeFor = (choice: EndChoice, custom: Dayjs | null): Dayjs | null => {
+  if (choice === "2h") return dayjs().add(2, "hour");
+  if (choice === "4h") return dayjs().add(4, "hour");
+  if (choice === "midnight") return tonight();
+  if (!custom) return null;
+  // The picker gives a time of day: today at that time
+  return dayjs().hour(custom.hour()).minute(custom.minute()).second(0).millisecond(0);
+};
+
 export const QRScanner: React.FC = () => {
   const navigate = useNavigate();
   const { setRegistrationContext } = useRegistrationContext();
@@ -45,6 +61,17 @@ export const QRScanner: React.FC = () => {
   const { socket, isConnected } = useSocket();
   const selectedDoctorId = Form.useWatch("doctorId", form);
   const selectedDeviceId = Form.useWatch("deviceId", form);
+  const [endChoice, setEndChoice] = useState<EndChoice>("midnight");
+  const [customEnd, setCustomEnd] = useState<Dayjs | null>(null);
+  const endsAt = endTimeFor(endChoice, customEnd);
+  const endError =
+    endChoice === "custom"
+      ? !endsAt
+        ? "Pick the time the session should end"
+        : endsAt.isBefore(dayjs().add(5, "minute"))
+        ? "That time has already passed — pick a later time today"
+        : null
+      : null;
 
   const fetchDevicesAndDoctors = async () => {
     try {
@@ -87,6 +114,10 @@ export const QRScanner: React.FC = () => {
   }, [socket, isConnected]);
 
   const handleOpenRegistration = async (values: { deviceId: string; doctorId: string }) => {
+    if (endError || !endsAt) {
+      message.error(endError || "Pick when the session should end");
+      return;
+    }
     try {
       setMappingLoading(true);
       const selectedDevice = devices.find((d) => d.deviceId === values.deviceId);
@@ -94,6 +125,7 @@ export const QRScanner: React.FC = () => {
         deviceId: selectedDevice?._id.toString() ?? "",
         doctorId: values.doctorId,
         notes: `Registration session started at ${new Date().toLocaleString()}`,
+        endsAt: endsAt.toISOString(),
       });
 
       if (mappingResult.success) {
@@ -104,6 +136,8 @@ export const QRScanner: React.FC = () => {
           doctorId: values.doctorId,
           deviceName: selectedDevice?.deviceName || "",
           doctorName: selectedDoctor?.username || "",
+          // The server may clamp the time; prefer its answer
+          endsAt: (mappingResult as any).mapping?.endsAt ?? endsAt.toISOString(),
         });
         navigate("/registration-setup");
       } else {
@@ -234,12 +268,58 @@ export const QRScanner: React.FC = () => {
               />
             </Form.Item>
 
+            <Form.Item
+              label={
+                <span className="font-semibold text-slate-800">
+                  <span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-teal-600 text-xs text-white">
+                    3
+                  </span>
+                  When should the session end?
+                </span>
+              }
+              validateStatus={endError ? "error" : undefined}
+              help={
+                endError ?? (
+                  <span className="text-slate-500">
+                    The QR code and any counter screens stop automatically at{" "}
+                    <b>{endsAt?.format("h:mm A")}</b>. You'll get a reminder 15 minutes before, with an option to extend.
+                  </span>
+                )
+              }
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <Segmented<EndChoice>
+                  value={endChoice}
+                  onChange={setEndChoice}
+                  options={[
+                    { label: "2 hours", value: "2h" },
+                    { label: "4 hours", value: "4h" },
+                    { label: "Until tonight", value: "midnight" },
+                    { label: "Pick time", value: "custom" },
+                  ]}
+                />
+                {endChoice === "custom" && (
+                  <TimePicker
+                    value={customEnd}
+                    onChange={setCustomEnd}
+                    format="h:mm A"
+                    use12Hours
+                    minuteStep={5}
+                    needConfirm={false}
+                    placeholder="e.g. 5:00 PM"
+                    suffixIcon={<ClockCircleOutlined />}
+                  />
+                )}
+              </div>
+            </Form.Item>
+
             {selectedDoctor && selectedDevice && (
               <div className="mb-6 flex items-center gap-3 rounded-xl bg-teal-50 p-4 text-[13.5px] text-teal-900 ring-1 ring-teal-100 animate-fade-up">
                 <PlayCircleOutlined className="text-lg" />
                 <span>
                   Patients scanning on <b>{selectedDevice.deviceName}</b> will be registered
-                  under <b>Dr. {selectedDoctor.username}</b>.
+                  under <b>Dr. {selectedDoctor.username}</b>
+                  {endsAt && !endError && <> until <b>{endsAt.format("h:mm A")}</b></>}.
                 </span>
               </div>
             )}
